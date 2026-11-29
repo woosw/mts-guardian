@@ -1,0 +1,30 @@
+# LiteLLM 게이트웨이 설정 (ConfigMap `litellm-config`로 들어간다). 비밀 값은 os.environ/ 로만 참조.
+# 앱 코드는 아래 model_name(별칭)만 안다. 실제 모델 교체는 여기 한 줄만 바꾼다 (ADR 0010).
+model_list:
+  - model_name: extract-vision          # 이미지 → 구조화 JSON (response_format json_schema)
+    litellm_params:
+      model: gemini/gemini-2.5-flash    # Gemini API 무료 등급
+      api_key: os.environ/GEMINI_API_KEY
+      timeout: 60
+    model_info:
+      supports_vision: true
+      supports_response_schema: true
+
+litellm_settings:
+  # Langfuse v4는 OpenTelemetry로 수집 → langfuse_otel 콜백
+  callbacks: ["langfuse_otel"]
+  drop_params: true                     # 제공사가 모르는 파라미터는 버리고 호출
+  num_retries: 2
+  request_timeout: 90
+  turn_off_message_logging: false       # 합성 데이터만 쓰므로 프롬프트·응답 기록 (실데이터면 true)
+
+router_settings:
+  # 무료 등급 분당 한도(429)에 걸리면 잠시 쉬었다 재시도
+  retry_policy:
+    RateLimitErrorRetries: 3
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+  store_model_in_db: false              # 모델 목록은 이 파일이 원본 (Git으로 관리)
+  disable_spend_logs: false

@@ -1,0 +1,120 @@
+# LiteLLM 게이트웨이 + 설정 저장용 PostgreSQL (ns llm).
+# Secret은 install.sh가 만든다: llm-postgres-auth, litellm-master, litellm-provider, litellm-langfuse
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-postgres
+  namespace: llm
+spec:
+  selector: {app: llm-postgres}
+  ports: [{name: pg, port: 5432}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: llm-postgres
+  namespace: llm
+spec:
+  serviceName: llm-postgres
+  replicas: 1
+  selector: {matchLabels: {app: llm-postgres}}
+  template:
+    metadata: {labels: {app: llm-postgres}}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 999, runAsGroup: 999, fsGroup: 999, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: postgres
+          image: postgres:17
+          env:
+            - {name: POSTGRES_DB, value: litellm}
+            - {name: POSTGRES_USER, value: litellm}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: llm-postgres-auth, key: password}}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports: [{containerPort: 5432}]
+          readinessProbe:
+            exec: {command: [pg_isready, -U, litellm, -d, litellm]}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: run, mountPath: /var/run/postgresql}
+      volumes:
+        - name: run
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 2Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: litellm
+  namespace: llm
+  labels: {app: litellm}
+spec:
+  selector: {app: litellm}
+  ports: [{name: http, port: 4000, targetPort: 4000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm
+  namespace: llm
+  labels: {app: litellm}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: litellm}}
+  template:
+    metadata:
+      labels: {app: litellm}
+      annotations:
+        config-hash: "__CONFIG_HASH__"   # install.sh가 채움: 설정이 바뀌면 파드 재시작
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
+      initContainers:
+        - name: migrations              # prisma migrate deploy 후 종료
+          image: __IMAGE__
+          args: [migrations]
+          envFrom: [{secretRef: {name: litellm-db}}]
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 1536Mi}          # prisma migrate가 768Mi에서 OOMKilled
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+      containers:
+        - name: litellm
+          image: __IMAGE__
+          args: [proxy, --config, /etc/litellm/config.yaml, --port, "4000", --num_workers, "1"]
+          envFrom:
+            - secretRef: {name: litellm-db}
+            - secretRef: {name: litellm-master}
+            - secretRef: {name: litellm-provider}
+            - secretRef: {name: litellm-langfuse}
+          env:
+            - {name: LITELLM_LOG, value: INFO}
+            - {name: LITELLM_TELEMETRY, value: "False"}
+            - {name: STORE_MODEL_IN_DB, value: "False"}
+          ports: [{containerPort: 4000, name: http}]
+          readinessProbe:
+            httpGet: {path: /health/readiness, port: 4000}
+            periodSeconds: 10
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: {path: /health/liveliness, port: 4000}
+            initialDelaySeconds: 120
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {memory: 1536Mi}
+          # prisma가 /app 아래에 엔진 파일을 쓰므로 readOnlyRootFilesystem은 끔
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: config, mountPath: /etc/litellm, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: litellm-config}
