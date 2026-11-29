@@ -3,7 +3,9 @@
 model_list:
   - model_name: extract-vision          # 이미지 → 구조화 JSON (response_format json_schema)
     litellm_params:
-      model: gemini/gemini-2.5-flash    # Gemini API 무료 등급
+      # Gemini API 무료 등급 (2026-11-30 ListModels + 직접 호출로 확인):
+      #   2.5-flash: 신규 사용자 404 / 3.8-flash·flash-latest: 503 과부하 반복 / 3.5-flash: 정상 5초
+      model: gemini/gemini-3.5-flash
       api_key: os.environ/GEMINI_API_KEY
       timeout: 60
     model_info:
