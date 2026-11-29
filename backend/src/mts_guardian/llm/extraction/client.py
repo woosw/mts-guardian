@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,6 +24,8 @@ from .schema import JSON_SCHEMA, validate
 
 PROMPT_VERSION = "v1"
 MODEL_ALIAS = "extract-vision"
+BUSY_RETRIES = int(os.environ.get("LLM_BUSY_RETRIES", "2"))
+BUSY_WAIT = float(os.environ.get("LLM_BUSY_WAIT", "10"))
 
 
 @dataclass
@@ -44,7 +48,8 @@ def _prompt(version: str = PROMPT_VERSION) -> str:
     return body.replace("{symbol_table}", table)
 
 
-def _call_gateway(system: str, user: str, timeout: float = 20.0) -> dict:
+def _call_gateway(system: str, user: str, timeout: float | None = None) -> dict:
+    timeout = timeout or float(os.environ.get("LLM_TIMEOUT", "20"))
     url = os.environ["LLM_GATEWAY_URL"].rstrip("/") + "/v1/chat/completions"
     payload = {
         "model": MODEL_ALIAS,
@@ -56,8 +61,15 @@ def _call_gateway(system: str, user: str, timeout: float = 20.0) -> dict:
     }
     req = urllib.request.Request(url, data=json.dumps(payload).encode(), method="POST", headers={
         "Content-Type": "application/json", "Authorization": f"Bearer {os.environ.get('LLM_API_KEY', '')}"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        body = json.load(r)
+    for attempt in range(BUSY_RETRIES + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                body = json.load(r)
+            break
+        except urllib.error.HTTPError as e:  # 무료 등급: 429(한도)·503(혼잡)은 기다렸다 다시
+            if e.code not in (429, 503) or attempt == BUSY_RETRIES:
+                raise
+            time.sleep(BUSY_WAIT * (attempt + 1))
     return json.loads(body["choices"][0]["message"]["content"])
 
 
