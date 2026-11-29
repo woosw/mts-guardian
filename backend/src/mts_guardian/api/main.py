@@ -32,6 +32,11 @@ class ClaimIn(BaseModel):
     channel: Literal["app", "capture", "text"] = "app"
 
 
+class TextClaimIn(BaseModel):
+    text: str = Field(min_length=5, max_length=2000)
+    date: str = Field(description="주문하려던 날짜 YYYY-MM-DD", pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
 class IncidentIn(BaseModel):
     incident_id: str = Field(pattern=r"^INC-[0-9A-Za-z-]{1,24}$")
     start: str
@@ -138,6 +143,32 @@ def create_app(db: Database | None = None, bus: EventBus | None = None) -> FastA
         d = svc.decision_of_claim(s, cl)
         return ClaimOut(claim_id=cl.claim_id, category=cl.category, incident_id=cl.incident_id,
                         diffs=cl.diffs, decision=DecisionOut.model_validate(d) if d else None)
+
+    @app.post("/me/claims/text", status_code=201)
+    def submit_text(body: TextClaimIn, cid: str = Depends(customer), s: Session = Depends(get_session)):
+        """앱 기록이 없는 손님: 말로 설명 → 추출(LLM 또는 규칙) → 필수 항목이 있으면 청구·대조.
+        추출 결과는 손님에게 다시 보여 주고 확인받는 용도이며, 보상 수량·가격은 언제나 기록 기준이다."""
+        from ..llm.extraction.client import extract
+
+        ex = extract(body.text)
+        f = ex.fields
+        out = {"extraction": {"fields": f, "source": ex.source, "prompt_version": ex.prompt_version,
+                              "needs_review": ex.needs_review, "problems": ex.problems,
+                              "injection_score": ex.injection_score}}
+        missing = [k for k in ("symbol", "side", "qty", "time_from") if f[k] is None]
+        if missing:
+            return out | {"status": "need_more_info", "missing": missing}
+        h1, m1 = map(int, f["time_from"].split(":"))
+        h2, m2 = map(int, (f["time_to"] or f["time_from"]).split(":"))
+        mid = (h1 * 60 + m1 + h2 * 60 + m2) // 2
+        claimed = {"symbol": f["symbol"], "side": f["side"], "order_type": "market",
+                   "price": f["price"], "qty": f["qty"],
+                   "time": f"{body.date}T{mid // 60:02d}:{mid % 60:02d}:00+09:00", "error_text": None}
+        cl = svc.submit_claim(s, cid, claimed, "text")
+        d = svc.decision_of_claim(s, cl)
+        return out | {"status": "submitted", "claim": ClaimOut(
+            claim_id=cl.claim_id, category=cl.category, incident_id=cl.incident_id, diffs=cl.diffs,
+            decision=DecisionOut.model_validate(d) if d else None).model_dump()}
 
     # 운영
     @app.get("/incidents", response_model=list[IncidentOut])

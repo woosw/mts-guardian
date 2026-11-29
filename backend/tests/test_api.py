@@ -90,6 +90,32 @@ def test_claim_endpoint_uses_records_not_claim(env):
     assert r.json()["category"] == "no_record" and r.json()["decision"] is None
 
 
+def test_text_claim(env, monkeypatch):
+    monkeypatch.delenv("LLM_GATEWAY_URL", raising=False)  # 규칙 기반 추출
+    db, bus, client, day = env
+    with db.Session() as s:
+        for r in _read(day / "order_attempts.jsonl"):
+            handle_attempt(s, r)
+    for inc in _read(day / "incidents.jsonl"):
+        client.post(f"/ops/incidents/{inc['incident_id']}/close", json={"end": inc["end"]}, headers=OPS)
+    from mts_guardian.data_factory.ground_truth import SYMBOLS
+    a = next(r for r in _read(day / "order_attempts.jsonl") if r["incident_id"])
+    name = next(s[1] for s in SYMBOLS if s[0] == a["symbol"])
+    hh, mm = a["ts"][11:13], a["ts"][14:16]
+    side = "사려고" if a["side"] == "buy" else "팔려고"
+    text = f"저 김민준이고 010-2345-6789입니다. {int(hh)}시 {int(mm)}분에 {name} {a['qty']}주 {side} 했는데 안 됐어요"
+    r = client.post("/me/claims/text", json={"text": text, "date": a["ts"][:10]},
+                    headers={"X-Customer-Id": a["customer_id"]})
+    out = r.json()
+    assert r.status_code == 201 and out["status"] == "submitted", out
+    assert out["claim"]["category"] == "incident_failure" and out["extraction"]["source"] == "baseline"
+    r = client.post("/me/claims/text", json={"text": "주문이 안 됐어요 확인 좀", "date": "2026-11-27"},
+                    headers={"X-Customer-Id": a["customer_id"]})
+    assert r.json()["status"] == "need_more_info" and "symbol" in r.json()["missing"]
+    actions = [x["action"] for x in client.get("/ops/audit", headers=OPS).json()]
+    assert "claim_submitted" in actions
+
+
 def test_validation(env):
     _, _, client, _ = env
     h = {"X-Customer-Id": "C000001"}
