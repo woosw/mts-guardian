@@ -1,0 +1,44 @@
+# 파이프라인(KFP/Airflow)이 나중에 쓸 Kaniko 빌드 Job 템플릿. 아직 어디에도 연결하지 않았다.
+# 컨텍스트는 stdin 대신 git 저장소(--context=git://...)나 PVC/initContainer로 준비해야 한다.
+# 사용: sed 로 __NAME__ __CONTEXT__ __IMAGE__ 치환 후 kubectl apply (ns build).
+#   __CONTEXT__ 예: git://github.com/<org>/mts-guardian.git#refs/heads/main  또는 dir:///workspace/ctx
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: __NAME__            # 예: build-mts-detector-20261129
+  namespace: build
+  labels: {app.kubernetes.io/name: image-build}
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: image-build}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: image-builder
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: kaniko
+          image: ghcr.io/osscontainertools/kaniko:v1.29.2
+          args:
+            - --context=__CONTEXT__
+            - --dockerfile=Dockerfile
+            - --destination=kind-registry:5000/__IMAGE__     # 예: mts-detector:1.2.3
+            - --insecure                  # 레지스트리가 평문 HTTP (kind 개발 한정)
+            - --insecure-pull
+            - --skip-tls-verify
+            - --skip-tls-verify-pull
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          securityContext:
+            runAsUser: 0                  # Kaniko는 컨테이너 안 root 필요 (privileged 아님)
+            allowPrivilegeEscalation: false
+            privileged: false
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID, SETUID, SETGID, SETFCAP, MKNOD, KILL]

@@ -15,3 +15,6 @@
 - 공용 환경에서도 docker 그룹: 권한 상승 위험.
 
 **감수한 것:** 개발 환경에서는 docker 그룹 권한을 그대로 쓴다. README에 개발 환경 한정임을 명시.
+
+**갱신(2026-11-29):** Kaniko 유지 결정을 확인했다. 원본은 보관됨, Chainguard 포크는 무료 pull 불가(FORBIDDEN)라 제외, 커뮤니티 포크 `ghcr.io/osscontainertools/kaniko:v1.29.2`를 채택. ns `build`에서 privileged 없이 동작하며 빌더만 root(+최소 capability, PSA baseline)로 완화하고 결과 이미지는 non-root. BuildKit rootless는 seccomp/AppArmor Unconfined가 필요해 예비안으로 둔다. 상세는 setup.md 17절.
+
