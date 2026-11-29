@@ -1,0 +1,113 @@
+# Langfuse 차트(langfuse/langfuse 2.3.0, 앱 4.83.0) kind 개발용 값.
+# 비밀번호·키는 여기에 쓰지 않는다. install.sh가 Secret을 만들고 이름으로만 참조한다.
+#  - langfuse-secrets          : nextauth-secret / salt / encryption-key
+#  - langfuse-init             : LANGFUSE_INIT_* (초기 사용자·프로젝트 키)
+#  - langfuse-postgresql-auth  : POSTGRES_* / USERDB_*
+#  - langfuse-redis-auth       : default (Valkey 비밀번호)
+#  - langfuse-s3-auth          : accessKey / secretKey / seaweedfs_s3_config
+#  - langfuse-clickhouse-auth  : password
+# ClickHouse는 차트의 오퍼레이터 방식(CRD+Keeper 3대)을 끄고 clickhouse.yaml(단일 StatefulSet)로 직접 배포한다.
+
+langfuse:
+  features:
+    telemetryEnabled: false     # Langfuse 서버로 사용 통계 전송 안 함
+    signUpDisabled: true        # 초기 사용자(LANGFUSE_INIT_*)만 로그인
+  nextauth:
+    url: http://127.0.0.1:8097  # ui.sh 포트포워딩 주소 (로그인 콜백용)
+    secret:
+      secretKeyRef: {name: langfuse-secrets, key: nextauth-secret}
+  salt:
+    secretKeyRef: {name: langfuse-secrets, key: salt}
+  encryptionKey:
+    secretKeyRef: {name: langfuse-secrets, key: encryption-key}
+  image:
+    pullPolicy: IfNotPresent
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1001
+    runAsGroup: 1001
+    fsGroup: 1001
+    seccompProfile: {type: RuntimeDefault}
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities: {drop: [ALL]}
+  # 초기 조직/프로젝트/사용자 (비밀이 아닌 값). 키·비밀번호는 Secret langfuse-init 에서 web 으로만 주입.
+  additionalEnv:
+    - {name: LANGFUSE_INIT_ORG_ID, value: mts-guardian}
+    - {name: LANGFUSE_INIT_ORG_NAME, value: mts-guardian}
+    - {name: LANGFUSE_INIT_PROJECT_ID, value: mts-guardian-llm}
+    - {name: LANGFUSE_INIT_PROJECT_NAME, value: mts-guardian-llm}
+    - {name: LANGFUSE_INIT_USER_NAME, value: admin}
+  web:
+    pod:
+      additionalEnvFrom:
+        - secretRef: {name: langfuse-init}
+      # Node 기본 힙(~500MB)이 시작 때 OOM → 힙 상한을 컨테이너 제한(1.5Gi)에 맞춰 올림
+      additionalEnv:
+        - {name: NODE_OPTIONS, value: "--max-old-space-size=1100"}
+    resources:
+      requests: {cpu: 100m, memory: 512Mi}
+      limits: {memory: 1536Mi}
+    pdb: {create: false}
+  worker:
+    pod:
+      additionalEnv:
+        - {name: NODE_OPTIONS, value: "--max-old-space-size=700"}
+    resources:
+      requests: {cpu: 100m, memory: 512Mi}
+      limits: {memory: 1Gi}
+    pdb: {create: false}
+
+# --- Postgres: 공식 postgres 이미지 (차트 기본 18 → 17) ---
+postgresql:
+  image:
+    repository: postgres
+    tag: "17"
+  auth:
+    existingSecret: langfuse-postgresql-auth
+    secretKeys:
+      userPasswordKey: USERDB_PASSWORD
+  storage:
+    requestedSize: 2Gi
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+
+# --- Redis: 공식 valkey/valkey 이미지 ---
+redis:
+  auth:
+    existingSecret: langfuse-redis-auth
+    existingSecretPasswordKey: default
+  dataStorage:
+    requestedSize: 1Gi
+  resources:
+    requests: {cpu: 25m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+# --- ClickHouse: 차트가 배포하지 않음(오퍼레이터 CRD 불필요). clickhouse.yaml 로 별도 배포 ---
+clickhouse:
+  deploy: false
+  host: clickhouse.langfuse.svc.cluster.local
+  auth:
+    username: default
+    existingSecret: langfuse-clickhouse-auth
+    existingSecretKey: password
+  migration:
+    autoMigrate: true
+  cluster:
+    enabled: false              # 단일 노드: ON CLUSTER DDL 끔
+
+# --- S3 호환 저장소: SeaweedFS 공식 차트(chrislusf/seaweedfs, weed all-in-one + PVC). MinIO 안 씀 ---
+s3:
+  deploy: true
+  bucket: langfuse
+  auth:
+    existingSecret: langfuse-s3-auth
+    rootUserSecretKey: accessKey
+    rootPasswordSecretKey: secretKey
+  allInOne:
+    data:
+      size: 5Gi
+    resources:
+      requests: {cpu: 50m, memory: 256Mi}
+      limits: {memory: 1Gi}
