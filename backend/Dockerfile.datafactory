@@ -1,0 +1,7 @@
+# 데이터 공장 이미지: 정답 사건 생성기 + 텔레메트리 파생 (표준 라이브러리만 사용)
+FROM python:3.12-slim
+RUN useradd -u 10001 -m app
+WORKDIR /app
+COPY src/ /app/src/
+ENV PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1
+USER 10001

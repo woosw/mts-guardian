@@ -38,8 +38,15 @@ MTS 장애 손님 보호 시스템. MLOps/LLMOps 취업 포트폴리오 (1인, �
 - [x] MLflow 3.18.0(직접 만든 차트 `deploy/helm/mlflow/`, 공식 postgres:17 + 프록시 아티팩트 PVC): ns `mlflow`, 서비스 `mlflow.mlflow.svc.cluster.local:5000`, 이미지 `localhost:5001/mts-mlflow:3.18.0-1`, UI http://localhost:8092 (`deploy/mlflow/ui.sh`). KFP 데모 파이프라인이 실험 `mts-detection`에 기록, 모델 `incident-detector`에 alias `staging`/`production`.
 - [x] KServe v0.21.0 (Helm `kserve-crd`+`kserve-resources`, **RawDeployment** 모드, Knative/Istio 없음, canary 분할 불가) + cert-manager v1.21.3: ns `kserve`(컨트롤러)·`serving`, InferenceService `incident-detector`(커스텀 predictor `localhost:5001/mts-detector:0.1.0`, 코드 `serving/predictor/`, 시작 시 `models:/incident-detector@production` 로드, 응답에 `model_version`). 엔드포인트 `http://incident-detector-predictor.serving.svc.cluster.local/v1/models/incident-detector:predict`, 포트포워딩 `deploy/kserve/ui.sh` → 127.0.0.1:8093. 롤백 = MLflow alias 이동 + `deploy/kserve/restart.sh` (`kubectl rollout restart`는 KServe가 되돌려 안 됨). `deploy/kserve/` (install/build/ui/predict/restart.sh, isvc.yaml, sample.json)
 - [x] Katib v0.19.0 (standalone, kustomize): ns `kubeflow`(katib-controller/db-manager/mysql/ui, KFP mysql과 이름 충돌 없음), Experiment `incident-detector-tuning`(random, 12 트라이얼 전부 성공) → 최적 f1 0.9796 (n_estimators 113, contamination 0.0105, max_samples 0.622). 트라이얼 이미지 `localhost:5001/mts-katib-trial:0.1.0`(`ml/tuning/`), 컨테이너에 `command` 명시 필수(컨트롤러가 localhost:5001 조회 불가). UI http://127.0.0.1:8094/katib/ (`deploy/katib/ui.sh`), 최적값 MLflow 실험 `mts-detection-tuning` 기록(`deploy/katib/best_to_mlflow.py`). `deploy/katib/` (install/build/ui.sh, experiment.yaml)
-- [ ] Kaniko
+- [x] 클러스터 안 이미지 빌드: Kaniko 포크 `ghcr.io/osscontainertools/kaniko:v1.29.2`(Chainguard는 유료라 제외), ns `build`(PSA baseline)·SA `image-builder`. `deploy/build/build-in-cluster.sh <ctx-dir> <name:tag>`(tar를 stdin으로, 푸시 `kind-registry:5000`, 호스트에선 `localhost:5001`), `build-job.yaml`(파이프라인용 템플릿, 미연결). 빌더만 root+최소 capability, 결과 이미지는 non-root. `mts-detector:incluster-20261129-042308` 빌드·실행 확인
+- [x] 모니터링 kube-prometheus-stack 94.2.1 (ns `monitoring`): Grafana http://127.0.0.1:8095 (admin, 비밀번호는 Secret `grafana-admin`), Prometheus 8096 (`deploy/monitoring/ui.sh`). Kafka(JMX+kafka-exporter)·KServe predictor 수집, 대시보드 3개·PrometheusRule(`rules.yaml`), kind에서 controller-manager/scheduler/etcd/kube-proxy 타깃은 꺼 둠. Airflow statsd·MLflow 메트릭은 미수집. `deploy/monitoring/`
+- [ ] 남은 플랫폼: Langfuse, Hyper-V kubeadm
 - [ ] 11단계 구현 (설계 문서 7절)
+
+## 세션 분담 (2026-11-29 사용자 결정)
+- **플랫폼 세션**: 클러스터·인프라 설치(`deploy/`, `docs/adr/` 플랫폼 관련). **구현 세션**: 앱 코드(`backend/`, `frontend/`, `ml/`, `scripts/`, `airflow/dags/`).
+- 공유 문서(`docs/setup.md`, `docs/worklog.md`, `CLAUDE.md`)는 고치기 직전에 다시 읽고, 자기 절만 추가한다. 절 번호가 겹치면 뒤에 추가하는 쪽이 번호를 바꾼다.
+- 커밋은 자기 파일만 `git add <경로>`로 올린다. `git add -A` 금지. 공유 문서는 각자 작업 단위가 끝날 때 커밋하고, 커밋 전에 `git diff`로 상대 수정이 섞였는지 확인한다.
 
 ## 문서
 - `docs/setup.md`: 사용자가 혼자 따라 할 수 있는 설정 가이드. 설치 단계를 추가할 때마다 같은 형식(어디서 → 명령 → 설명 → 확인)으로 갱신.

@@ -64,6 +64,17 @@
 - 막힘: 트라이얼 파드가 안 생김 — 컨트롤러가 `command` 없는 이미지의 ENTRYPOINT를 `localhost:5001`에서 조회하다 실패(컨트롤러 파드엔 그 주소가 없음) → 컨테이너에 `command` 명시로 해결.
 - 한계: 트라이얼 코드는 KFP 컴포넌트와 합성 데이터 로직을 복제(컴포넌트가 함수 안 import 구조라). 최적 파라미터를 KFP 학습에 자동 반영하지는 않음(수동 기록만). 합성 데이터라 F1이 낙관적.
 
+**클러스터 안 이미지 빌드 (Kaniko 포크)**
+- Chainguard Kaniko는 pull 시 FORBIDDEN(유료)이라 제외, `ghcr.io/osscontainertools/kaniko:v1.29.2` 선택(BuildKit rootless는 seccomp/AppArmor Unconfined가 필요해 예비). ADR 0006 결정과 같은 방향.
+- ns `build` + SA `image-builder`(RBAC 없음), PSA baseline 강제. 컨텍스트는 `tar czf`를 `kubectl run -i`의 stdin으로. `deploy/build/build-in-cluster.sh serving/predictor mts-detector:incluster-<ts>` → `kind-registry:5000`에 푸시(파드에서 DNS 해석됨, 평문 HTTP는 `--insecure`), 약 85초. `localhost:5001`에서 태그 확인, 새 이미지로 파드 실행(`import kserve, mlflow` ok, uid 1000).
+- 막힘: `tar://stdin`에 비압축 tar를 보내 `gzip: invalid header` → `-czf`로 해결. 완화한 보안: 빌더는 root + 최소 capability, 루트 FS 쓰기 가능(PSA baseline). 결과 이미지는 non-root. `deploy/build/build-job.yaml` Job 템플릿 추가(미연결).
+
+**모니터링 (kube-prometheus-stack 94.2.1, 앱 v0.95.2)**
+- ns `monitoring`. Prometheus 보관 3일·PVC 5Gi, Grafana 관리자 비밀번호는 install.sh가 만든 Secret `grafana-admin`(기본값 미사용). kind에서 controller-manager/scheduler/etcd/kube-proxy 타깃과 규칙을 꺼서 영구 down 0. 타깃 27개 전부 up.
+- Kafka CR에 `metricsConfig`(Strimzi 예제 JMX 설정 ConfigMap)와 `kafkaExporter` 추가 → 브로커 롤링 재시작. PodMonitor 3개(브로커, kafka-exporter, KServe predictor). predictor는 kserve SDK `/metrics`(`request_predict_seconds_*`)가 이미 제공됨. Airflow statsd는 꺼져 있고 MLflow는 `/metrics` 404 → 둘 다 미수집(미변경).
+- 대시보드 3개(Strimzi Kafka, Strimzi Kafka Exporter, MTS Guardian Platform)를 사이드카 ConfigMap으로, PrometheusRule 8개(규칙 오류 없음, 현재 firing은 Watchdog뿐). `ui.sh`로 Grafana 8095, Prometheus 8096.
+- 막힘: `install.sh`를 /tmp로 복사해 실행하니 `dirname $0` 때문에 YAML 적용이 빠짐 → 저장소 경로에서 직접 실행. 새 모니터 직후 규칙이 잠깐 pending(첫 평가 시 지표 없음)이었다 사라짐.
+
 **기록 체계**
 - ADR 9장, 작업 일지(이 문서) 작성. git 초기화 예정.
 

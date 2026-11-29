@@ -661,7 +661,158 @@ kubectl -n kubeflow get trials          # 각 트라이얼 상태
 | `kubectl delete experiment` 후 같은 이름 재생성이 막힘 | 이전 Trial/Suggestion 정리 중 | 삭제가 끝난 뒤(`--wait`) apply |
 
 ---
-## 16. 다음 단계 (예정)
+## 16. 데이터 공장 + 장애 감지 파이프라인 (실데이터 버전)
+
+데모 파이프라인(`demo_detection.py`)은 컴포넌트 안에서 임시 데이터를 만들었다. 이제 데이터 공장의 **정답 사건 → 텔레메트리**를 쓰는 `ml/pipelines/detection.py`로 학습한다. 데모 파일은 Airflow DAG·Katib·예측 서버가 참조하므로 남겨 둔다. 입력 형식(`requests, error_rate, p95_ms`)과 모델 이름(`incident-detector`)이 같아서 예측 서버는 그대로 쓸 수 있다.
+
+**1) 데이터 공장 로컬 실행 + 테스트** (python 컨테이너, 호스트 설치 없음)
+```bash
+bash scripts/gen_ground_truth.sh
+# → data/generated/20261127_seed42/ (incidents, customers, order_attempts, claims, prices,
+#    telemetry_events.csv, telemetry_1m.csv, manifest.json)  ※ git 제외, seed로 재생성
+```
+
+**2) 데이터 공장 이미지 빌드 → 로컬 레지스트리**
+```bash
+bash scripts/build_datafactory.sh 0.1.0
+# → localhost:5001/mts-datafactory:0.1.0 (비루트 사용자 10001)
+```
+KFP 컴포넌트 `make_day`가 이 이미지를 base_image로 써서 데이터 공장 코드를 그대로 실행한다. 코드를 바꾸면 태그를 올려 다시 빌드하고 `detection.py`의 `FACTORY_IMAGE`도 바꾼다.
+
+**3) 파이프라인 제출**
+```bash
+bash ml/run_in_docker.sh ml/pipelines/detection.py --host http://127.0.0.1:8090
+```
+흐름: 학습일(seed 42)·평가일(seed 43) 생성 → 1분×기능×통신사로 묶기 → Isolation Forest 학습·MLflow 등록(staging) → **다른 날** 기준 평가 → 장애 단위 재현율이 기준 이상이면 production.
+
+| 지표 | 뜻 |
+|---|---|
+| `incident_recall` | 평가일 장애 중 잡은 비율 (승격 기준) |
+| `mttd_minutes_mean` | 장애 시작 후 첫 경보까지 평균 분 |
+| `false_alarms_per_day` | 장애 아닌 구간에서 연속 경보를 1건으로 센 수 |
+| `row_precision` / `row_recall` | 1분 칸 단위 정밀도·재현율 |
+
+**첫 실행 결과 (detection-factory-1, SUCCEEDED):** incident_recall 1.0, MTTD 평균 0.67분, **오경보 50건/일**, row precision 0.618 / recall 0.647 → v4 production 승격.
+오경보가 운영 불가 수준이다. 원인: `contamination=0.05` 고정(평소 칸의 5%를 무조건 이상으로 봄), 장 시작 급증을 평소 같은 시각 기준선으로 보정하지 않음. 다음 할 일: 승격 기준에 오경보 상한 추가, 시간대 보정 입력, Katib로 contamination 탐색.
+
+---
+## 17. 클러스터 안 이미지 빌드 (Kaniko 포크) — 완료
+
+> 번호 메모: 요청은 16절이었으나 16절이 이미 "데이터 공장"이라 17절로 두고 "다음 단계"를 18절로 밀었다.
+
+- **왜:** 파이프라인·배포 작업이 이미지를 만들 때 docker 데몬이나 `docker.sock`을 파드에 마운트하면 노드 root를 내주는 것과 같다([ADR 0006](adr/0006-container-privileges.md), [0011](adr/0011-security-baseline.md)). 그래서 데몬 없이 파드 안에서 빌드해 레지스트리에 올린다. 로컬 개발 빌드(`docker build`)는 그대로 둔다.
+- **도구 선택: Kaniko 포크 `ghcr.io/osscontainertools/kaniko:v1.29.2`** (2026-11-22 릴리스, 공개 이미지, 인증 없이 pull 됨)
+  - 원본 GoogleContainerTools/kaniko는 2025년 보관됨. Chainguard 포크(`cgr.dev/chainguard/kaniko`)는 `docker manifest inspect`가 `FORBIDDEN` → 무료 pull 불가(유료 카탈로그).
+  - osscontainertools 포크는 원본과 같은 CLI/동작에 버그·기능 패치를 계속 낸다. 이 클러스터에서 `privileged` 없이 바로 동작.
+  - 비교 대안 BuildKit rootless(`moby/buildkit:rootless`(최신 v0.35.1), `buildctl-daemonless.sh`): 이미지는 받을 수 있으나 rootless는 seccomp·AppArmor를 `Unconfined`로 풀어야 하고 `/proc` 마운트 문제가 잦다. Kaniko는 root(UID 0)이긴 해도 capability를 줄인 채 seccomp `RuntimeDefault`로 돈다. 그래서 Kaniko 선택, BuildKit은 예비.
+- 코드: [`deploy/build/`](../deploy/build/) (`namespace.yaml`, `build-in-cluster.sh`, `build-job.yaml`)
+
+### 17-1. 실행
+**WSL**
+```bash
+cd /mnt/c/finllm/mts-guardian
+sed -i 's/\r$//' deploy/build/*.sh
+bash deploy/build/build-in-cluster.sh serving/predictor mts-detector:incluster-$(date +%Y%m%d-%H%M%S)
+# 마지막 줄: localhost:5001/mts-detector:incluster-<ts>
+curl -s http://localhost:5001/v2/mts-detector/tags/list      # 태그 확인
+```
+- 네임스페이스 `build`·ServiceAccount `image-builder`(RBAC 없음, 토큰 마운트 끔)가 없으면 스크립트가 만든다.
+- 빌드 컨텍스트: git 원격이 아직 없어서 **디렉터리를 `tar czf -`로 묶어 `kubectl run -i`의 stdin으로 전달**(`--context=tar://stdin`). 파드는 일회용(`--restart=Never`, 종료 시 삭제).
+- 푸시 대상은 파드 안에서 `kind-registry:5000`(kind 도커 네트워크의 레지스트리 컨테이너, 파드 DNS로 풀림). 레지스트리가 평문 HTTP라 `--insecure --insecure-pull --skip-tls-verify`. 노드·호스트에서는 같은 이미지를 `localhost:5001/...`로 받는다.
+- 이번 결과: `serving/predictor` 빌드 약 85초(pip 설치 포함), 푸시된 태그 `incluster-20261129-042308`.
+
+### 17-2. 실행 증명
+```bash
+kubectl -n build run proof --rm -i --restart=Never --image=localhost:5001/mts-detector:incluster-<ts> \
+  --command -- python -c "import kserve, mlflow; print('ok', mlflow.__version__)"
+```
+- 노드 containerd가 `localhost:5001`에서 pull 성공, 출력 `ok 3.18.0 uid 1000`(non-root로 실행). 파드는 `--rm`으로 삭제.
+
+### 17-3. 보안 설정과 완화한 부분
+| 항목 | 값 | 이유 |
+|---|---|---|
+| 네임스페이스 PSA | enforce `baseline`, warn/audit `restricted` | Kaniko가 root라 `restricted` 불가. privileged·hostPath는 baseline이 막음 |
+| `privileged` | false | 필요 없음 |
+| `runAsUser` | **0 (완화)** | 베이스 이미지 레이어를 `/`에 풀고 `RUN`을 실행하려면 root 필요 |
+| capabilities | drop ALL 후 CHOWN, DAC_OVERRIDE, FOWNER, FSETID, SETUID, SETGID, SETFCAP, MKNOD, KILL만 추가 | 레이어 파일 소유권·권한 복원용(기본 집합 안) |
+| `allowPrivilegeEscalation` | false | |
+| `readOnlyRootFilesystem` | **(완화) 미적용** | 이미지를 루트 파일시스템에 풀어서 쓰기 필요 |
+| seccomp | RuntimeDefault | Unconfined 아님 |
+| SA 토큰 | 마운트 안 함 | 빌드는 K8s API를 쓰지 않음 |
+| 리소스 | req 250m/512Mi, limit 2CPU/2Gi | |
+
+- 결과 이미지는 Dockerfile의 `USER 1000`을 따르므로 **실행 이미지는 non-root**. 완화는 빌더 파드에만 있다.
+- 남은 위험: 빌드 대상 Dockerfile의 `RUN`이 빌더 파드 안에서 root로 실행된다 → 신뢰하는 저장소의 Dockerfile만 빌드, 장기적으로 `build` 네임스페이스에 NetworkPolicy(레지스트리와 베이스 이미지 출처만 허용).
+
+### 17-4. 문제 해결
+
+| 증상 | 원인 | 해결 |
+|---|---|---|
+| `error resolving source context: gzip: invalid header` | `tar://stdin`은 gzip 된 tar를 기대하는데 비압축 tar를 보냄 | `tar -czf -` 사용 |
+| `Warning: would violate PodSecurity "restricted"` | `warn: restricted` 라벨이 root 빌더를 경고(의도된 표시) | 무시 가능. 막힘(enforce)은 baseline 기준 |
+| `cgr.dev/chainguard/kaniko` pull `FORBIDDEN` | 무료 이미지 아님 | osscontainertools 포크 사용 |
+| 다음 파이프라인 연동 | stdin 컨텍스트는 대화형 실행 전용 | `deploy/build/build-job.yaml`(Job 템플릿, 아직 KFP/Airflow에 연결 안 함)에 git/PVC 컨텍스트로 |
+
+---
+## 18. Prometheus / Grafana 설치 — 완료
+
+- **왜:** 플랫폼(Kafka·KServe·파드·노드)의 상태를 한곳에서 보고, 이상 시 알림 규칙으로 잡기 위해. kube-prometheus-stack(Prometheus Operator + Prometheus + Alertmanager + Grafana + kube-state-metrics + node-exporter) 차트 **94.2.1**(앱 v0.95.2), ns `monitoring`.
+- 코드: [`deploy/monitoring/`](../deploy/monitoring/) (`install.sh`, `values-kind.yaml`, `monitors.yaml`, `rules.yaml`, `ui.sh`, `dashboards/`), Kafka 쪽 [`deploy/kafka/kafka-metrics-cm.yaml`](../deploy/kafka/kafka-metrics-cm.yaml)·`kafka-cluster.yaml`
+
+### 18-1. 설치
+**WSL**
+```bash
+cd /mnt/c/finllm/mts-guardian
+sed -i 's/\r$//' deploy/monitoring/*.sh deploy/kafka/*.sh
+kubectl apply -f deploy/kafka/kafka-metrics-cm.yaml     # JMX Exporter 설정 (Strimzi 예제)
+kubectl apply -f deploy/kafka/kafka-cluster.yaml        # metricsConfig + kafkaExporter 추가 → 브로커 롤링 재시작(약 5분)
+bash deploy/monitoring/install.sh                       # 반복 실행해도 안전 (idempotent)
+```
+- `install.sh`: ns 생성 → Grafana 관리자 Secret `grafana-admin`을 **없을 때만 무작위 20자로 생성** → `helm upgrade --install` → 대시보드·모니터·규칙 적용.
+- 확인: `kubectl -n monitoring get pods` → 8개(alertmanager, grafana 3/3, kube-state-metrics, operator, node-exporter×3, prometheus 2/2) 모두 Running.
+- kind 개발용 가벼운 설정: Prometheus 보관 3일·PVC 5Gi(`standard`), Alertmanager PVC 1Gi, 모든 파드에 requests/limits.
+
+### 18-2. 접속과 로그인
+```bash
+bash deploy/monitoring/ui.sh        # Grafana http://127.0.0.1:8095 , Prometheus http://127.0.0.1:8096 (끄기: ui.sh stop)
+kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d; echo
+```
+- Grafana 로그인: 사용자 `admin`, 비밀번호는 위 명령 출력. 기본값 `prom-operator`는 쓰지 않는다(ADR 0011). PID 파일 `/tmp/grafana-pf.pid`, `/tmp/prom-pf.pid`.
+- 확인: 두 주소 모두 HTTP 200. Prometheus → Status → Targets 에 down 없음.
+
+### 18-3. 무엇을 수집하나
+| 대상 | 방식 | 확인 |
+|---|---|---|
+| 노드·파드·컨테이너(cAdvisor), kube-state-metrics, apiserver, coredns, 오퍼레이터, Grafana, Alertmanager | 차트 기본 ServiceMonitor | targets up |
+| Kafka 브로커 3대 | `PodMonitor/strimzi-kafka`, 포트 9404(JMX Prometheus Exporter, Kafka CR `metricsConfig`) | `kafka_server_*` 시계열 |
+| kafka-exporter | `PodMonitor/strimzi-kafka-exporter` (Kafka CR `kafkaExporter`) | 컨슈머 그룹이 있어야 `kafka_consumergroup_lag` 생김 |
+| KServe predictor | `PodMonitor/kserve-predictor`, 컨테이너 포트 8080 `/metrics` (kserve SDK가 제공) | `request_predict_seconds_*` 히스토그램 |
+| Airflow | **수집 안 함** — 차트의 `statsd.enabled: false`. 켜려면 values에서 statsd 활성화 + ServiceMonitor 필요(지금은 변경 안 함) | |
+| MLflow | **수집 안 함** — `/metrics`가 404(서버를 `--expose-prometheus`로 띄우지 않음) | |
+- 모든 모니터는 ns `monitoring`에 두고, `*SelectorNilUsesHelmValues: false`로 어느 네임스페이스·라벨의 모니터/규칙도 선택한다.
+
+### 18-4. 대시보드 (Grafana 사이드카가 라벨 `grafana_dashboard: "1"` ConfigMap을 자동 로드)
+- 폴더 `Kafka`: **Strimzi Kafka**, **Strimzi Kafka Exporter**(lag; 컨슈머 그룹이 없으면 비어 있음) — Strimzi 1.3.1 예제 JSON.
+- 폴더 `MTS Guardian`: **MTS Guardian Platform** — 네임스페이스(kubeflow, kafka, airflow, mlflow, serving)별 Running/비Ready/재시작/Failed 파드, CPU·메모리, KServe 요청률·p50/p95 지연·predictor up, Kafka 복제부족/오프라인 파티션·브로커 수·토픽별 유입.
+- 차트 기본 대시보드(Kubernetes / Compute Resources 등)도 함께 설치된다.
+
+### 18-5. 알림 규칙 `deploy/monitoring/rules.yaml` (PrometheusRule `mts-guardian-platform`)
+KafkaUnderReplicatedPartitions, KafkaOfflinePartitions, KafkaBrokerDown, KafkaConsumerLagHigh, IncidentDetectorPredictorDown, IncidentDetectorSlow, PlatformPodCrashLooping, PlatformPodNotReady. 현재 firing은 `Watchdog`(항상 울리는 정상 신호)뿐.
+
+### 18-6. kind에서 끈 것
+- `kubeControllerManager`, `kubeScheduler`, `kubeEtcd`, `kubeProxy` 스크레이프와 해당 기본 규칙(`defaultRules.rules.*`): kind에서 이 컴포넌트들이 메트릭을 127.0.0.1에만 열어 타깃이 영구 down → `TargetDown`·`KubeSchedulerDown` 류 알림이 계속 울림. 끄면 타깃 0 down.
+- 배포용 kubeadm 클러스터에서는 각 컴포넌트의 `--bind-address`를 열고 다시 켜야 한다.
+
+### 18-7. 문제 해결
+| 증상 | 원인 | 해결 |
+|---|---|---|
+| 모니터·대시보드·규칙이 안 만들어짐 | `install.sh`를 다른 폴더로 복사해 실행하면 `cd "$(dirname "$0")"` 때문에 YAML을 못 찾음 | 저장소 안 경로 그대로 실행 |
+| Kafka CR 수정 뒤 브로커가 차례로 재시작 | Strimzi가 JMX Exporter 설정 반영을 위해 롤링 업데이트 | 정상. `kubectl -n kafka wait kafka/mts-kafka --for=condition=Ready` |
+| 대시보드 일부 패널 No data | 컨슈머 그룹이 없어 lag 지표 없음, predictor 요청이 없으면 지연 지표 없음 | 트래픽을 만든 뒤 다시 확인 |
+| 규칙 알림이 방금 pending | 모니터 적용 직후 첫 평가에서 지표가 없음 | 1~2분 뒤 사라짐 |
+
+---
+## 19. 다음 단계 (예정)
 
 - [x] Kubeflow Pipelines 단독 설치
 - [x] Kafka (Strimzi, KRaft) 설치 + 송수신 검증
@@ -669,7 +820,8 @@ kubectl -n kubeflow get trials          # 각 트라이얼 상태
 - [x] MLflow 3.18.0 설치 + KFP 파이프라인 연동 (모델 `incident-detector`, alias staging/production)
 - [x] KServe v0.21.0 (RawDeployment) + cert-manager 설치, MLflow `production` alias 모델 서빙
 - [x] Katib v0.19.0 (standalone) + 장애 감지기 하이퍼파라미터 탐색 Experiment (최적 f1 0.9796)
-- [ ] Kaniko로 클러스터 안에서 이미지 빌드 → `localhost:5001` 푸시
+- [x] Kaniko 포크(osscontainertools v1.29.2)로 클러스터 안에서 이미지 빌드 → `localhost:5001` 푸시
+- [x] kube-prometheus-stack 94.2.1 (Prometheus/Alertmanager/Grafana) + Kafka·KServe 수집, 대시보드·알림 규칙
 - [ ] Hyper-V VM 3대 + kubeadm 클러스터 (별도 문서)
 
 진행하면서 이 문서에 단계를 계속 추가합니다.
