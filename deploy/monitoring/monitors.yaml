@@ -1,0 +1,81 @@
+# 플랫폼 스크레이프 대상 (ns monitoring 에 두고 다른 네임스페이스 파드를 선택)
+# Kafka 브로커 (Strimzi JMX Prometheus Exporter, 포트 9404)
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: strimzi-kafka
+  namespace: monitoring
+  labels:
+    app: strimzi
+spec:
+  namespaceSelector:
+    matchNames: [kafka]
+  selector:
+    matchLabels:
+      strimzi.io/kind: Kafka
+      strimzi.io/name: mts-kafka-kafka
+  podMetricsEndpoints:
+    - port: tcp-prometheus
+      path: /metrics
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_strimzi_io_cluster]
+          targetLabel: strimzi_io_cluster
+        - sourceLabels: [__meta_kubernetes_pod_label_strimzi_io_kind]
+          targetLabel: strimzi_io_kind
+        - sourceLabels: [__meta_kubernetes_pod_label_strimzi_io_pool_name]
+          targetLabel: strimzi_io_pool_name
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: namespace
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: kubernetes_pod_name
+        - sourceLabels: [__meta_kubernetes_pod_node_name]
+          targetLabel: node_name
+        - sourceLabels: [__meta_kubernetes_pod_host_ip]
+          targetLabel: node_ip
+---
+# kafka-exporter (컨슈머 lag, 파티션 오프셋)
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: strimzi-kafka-exporter
+  namespace: monitoring
+  labels:
+    app: strimzi
+spec:
+  namespaceSelector:
+    matchNames: [kafka]
+  selector:
+    matchLabels:
+      strimzi.io/kind: Kafka
+      strimzi.io/name: mts-kafka-kafka-exporter
+  podMetricsEndpoints:
+    - port: tcp-prometheus
+      path: /metrics
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_strimzi_io_cluster]
+          targetLabel: strimzi_io_cluster
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: namespace
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: kubernetes_pod_name
+---
+# KServe predictor (kserve SDK의 /metrics, 컨테이너 포트 8080 — 이름 없는 포트라 portNumber 사용)
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: kserve-predictor
+  namespace: monitoring
+  labels:
+    app: kserve
+spec:
+  namespaceSelector:
+    matchNames: [serving]
+  selector:
+    matchLabels:
+      component: predictor
+  podMetricsEndpoints:
+    - portNumber: 8080
+      path: /metrics
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_serving_kserve_io_inferenceservice]
+          targetLabel: inferenceservice

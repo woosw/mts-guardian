@@ -1,0 +1,65 @@
+# MTS Guardian 예시 알림 규칙 (PrometheusRule). kube-prometheus-stack이 모든 네임스페이스의 규칙을 읽는다.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: mts-guardian-platform
+  namespace: monitoring
+  labels:
+    app: mts-guardian
+spec:
+  groups:
+    - name: mts-guardian.kafka
+      rules:
+        - alert: KafkaUnderReplicatedPartitions
+          expr: sum(kafka_server_replicamanager_underreplicatedpartitions) > 0
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: "Kafka 복제 부족 파티션 {{ $value }}개"
+            description: "브로커 장애나 느린 복제 가능성. min.insync.replicas=2 이므로 더 줄면 쓰기가 막힌다."
+        - alert: KafkaOfflinePartitions
+          expr: sum(kafka_controller_kafkacontroller_offlinepartitionscount) > 0
+          for: 2m
+          labels: {severity: critical}
+          annotations:
+            summary: "Kafka 오프라인 파티션 {{ $value }}개"
+        - alert: KafkaBrokerDown
+          expr: count(up{job=~".*strimzi-kafka"} == 1) < 3
+          for: 5m
+          labels: {severity: critical}
+          annotations:
+            summary: "Kafka 브로커 스크레이프 가능한 수 {{ $value }} (기대 3)"
+        - alert: KafkaConsumerLagHigh
+          expr: sum by (consumergroup, topic)(kafka_consumergroup_lag) > 1000
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "컨슈머 그룹 {{ $labels.consumergroup }} 토픽 {{ $labels.topic }} lag {{ $value }}"
+    - name: mts-guardian.serving
+      rules:
+        - alert: IncidentDetectorPredictorDown
+          expr: absent(up{job=~".*kserve-predictor"} == 1)
+          for: 3m
+          labels: {severity: critical}
+          annotations:
+            summary: "incident-detector predictor가 스크레이프되지 않음 (파드 없음/죽음)"
+        - alert: IncidentDetectorSlow
+          expr: histogram_quantile(0.95, sum by (le)(rate(request_predict_seconds_bucket[5m]))) > 0.5
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "predictor p95 지연 {{ $value | humanizeDuration }}"
+    - name: mts-guardian.pods
+      rules:
+        - alert: PlatformPodCrashLooping
+          expr: increase(kube_pod_container_status_restarts_total{namespace=~"kubeflow|kafka|airflow|mlflow|serving|llm"}[15m]) > 3
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.pod }} 재시작 반복"
+        - alert: PlatformPodNotReady
+          expr: sum by (namespace, pod)(kube_pod_status_ready{condition="false", namespace=~"kubeflow|kafka|airflow|mlflow|serving|llm"}) * on (namespace, pod) group_left() (kube_pod_status_phase{phase="Running"} == 1) > 0
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.pod }} 실행 중이지만 Ready 아님"

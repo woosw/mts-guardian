@@ -1,0 +1,95 @@
+# kube-prometheus-stack — kind 개발 클러스터용 가벼운 설정
+fullnameOverride: ""
+
+# kind에서 영구히 down인 컨트롤 플레인 타깃은 끈다 (바인드 주소가 127.0.0.1이라 스크레이프 불가)
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
+defaultRules:
+  rules:
+    kubeControllerManager: false
+    kubeSchedulerAlerting: false
+    kubeProxy: false
+    etcd: false
+
+prometheus:
+  prometheusSpec:
+    retention: 3d
+    # 다른 네임스페이스의 ServiceMonitor/PodMonitor/PrometheusRule도 라벨 없이 모두 선택
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    scrapeConfigSelectorNilUsesHelmValues: false
+    resources:
+      requests: {cpu: 200m, memory: 700Mi}
+      limits: {memory: 1500Mi}
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: standard
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 5Gi
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      fsGroup: 2000
+      seccompProfile: {type: RuntimeDefault}
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: {cpu: 10m, memory: 50Mi}
+      limits: {memory: 150Mi}
+    storage:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: standard
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 1Gi
+
+grafana:
+  # 관리자 비밀번호는 install.sh가 만든 Secret(grafana-admin)에서 읽는다 (기본 prom-operator 사용 안 함)
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  resources:
+    requests: {cpu: 50m, memory: 200Mi}
+    limits: {memory: 400Mi}
+  persistence:
+    enabled: false
+  defaultDashboardsTimezone: Asia/Seoul
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+      folderAnnotation: grafana_folder
+      provider:
+        foldersFromFilesStructure: true
+
+prometheusOperator:
+  resources:
+    requests: {cpu: 50m, memory: 100Mi}
+    limits: {memory: 200Mi}
+
+kube-state-metrics:
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 150Mi}
+
+prometheus-node-exporter:
+  resources:
+    requests: {cpu: 20m, memory: 30Mi}
+    limits: {memory: 80Mi}
