@@ -7,11 +7,20 @@ name = "mts-guardian"
 version = "0.1.0"
 description = "MTS 장애 손님 보호 시스템 (MLOps/LLMOps 포트폴리오)"
 requires-python = ">=3.11"
-# 핵심 의존성은 단계별로 확인받고 추가한다.
+# 핵심 의존성은 단계별로 확인받고 추가한다. (2026-11-29 백엔드: ORM 포함 구성 확인)
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.5"]
+api = [
+  "fastapi==0.115.6",
+  "uvicorn==0.32.1",
+  "SQLAlchemy==2.0.36",
+  "alembic==1.14.0",
+  "psycopg[binary]==3.2.3",
+  "redis==5.2.1",
+  "confluent-kafka==2.6.1",
+]
+dev = ["pytest>=8", "ruff>=0.5", "httpx==0.28.1"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

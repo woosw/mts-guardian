@@ -1,0 +1,17 @@
+# 백엔드 API + Kafka 워커 공용 이미지 (명령만 바꿔서 실행)
+#   API:    uvicorn --factory mts_guardian.api.main:create_app --host 0.0.0.0 --port 8000
+#   워커:   python -m mts_guardian.workers.run attempts|incidents
+#   마이그: alembic upgrade head
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app/src
+WORKDIR /app
+RUN pip install --no-cache-dir --root-user-action=ignore \
+      fastapi==0.115.6 uvicorn==0.32.1 SQLAlchemy==2.0.36 alembic==1.14.0 \
+      "psycopg[binary]==3.2.3" redis==5.2.1 confluent-kafka==2.6.1
+COPY alembic.ini ./
+COPY migrations ./migrations
+COPY src ./src
+RUN useradd -u 10001 -M app
+USER 10001
+EXPOSE 8000
+CMD ["uvicorn", "--factory", "mts_guardian.api.main:create_app", "--host", "0.0.0.0", "--port", "8000"]

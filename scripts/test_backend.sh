@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 docker run --rm -v "$PWD":/work -w /work/backend -e PYTHONPATH=src \
   -v mts-pip-cache:/root/.cache/pip python:3.12-slim bash -c "
-  pip install -q pytest==8.3.3 pandas==2.2.3 numpy==2.1.3 scikit-learn==1.5.2 &&
+  pip install -q --root-user-action=ignore pytest==8.3.3 pandas==2.2.3 numpy==2.1.3 scikit-learn==1.5.2 \
+    httpx==0.28.1 fastapi==0.115.6 SQLAlchemy==2.0.36 &&
   python -m pytest -q ${*:-tests}
 "
