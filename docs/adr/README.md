@@ -14,5 +14,7 @@
 | [0007](0007-mlflow-storage.md) | MLflow: Postgres + 프록시 아티팩트(PVC) |
 | [0008](0008-kserve-raw-alias-rollback.md) | KServe Raw 모드 + MLflow 별칭 롤백 |
 | [0009](0009-airflow-baked-dags.md) | Airflow DAG는 이미지에 포함 |
+| [0010](0010-llm-gateway-litellm.md) | 모든 LLM 호출은 LiteLLM 게이트웨이를 거친다 |
+| [0011](0011-security-baseline.md) | 보안 기준선: 최소 권한, 기본 거부, 비밀은 한곳에, 모든 변경은 기록 |
 
 모두 2026-11-29 결정.

@@ -15,6 +15,9 @@ MTS 장애 손님 보호 시스템. MLOps/LLMOps 취업 포트폴리오 (1인, �
 - 이미지 빌드: 로컬 Docker, 클러스터 안 Kaniko(유지되는 포크) → `localhost:5001`
 - 백엔드 FastAPI + Kafka 소비자 워커 / 프론트엔드 Next.js (customer, ops, counselor)
 - 원칙: 상태 있는 시스템은 오퍼레이터, 우리 앱은 Helm 차트. 컨테이너는 non-root.
+- **LLM: 모든 호출은 LiteLLM Proxy 게이트웨이(ns `llm`, 예정)를 거친다.** 코드는 모델 별칭(`extract-vision`, `explain`, `classify-small`, `agent`, `embed`)만 쓰고 서비스별 가상 키 사용. API 키는 게이트웨이 Secret에만. 가드레일(개인정보 가리기, 인젝션, JSON·숫자·금지 표현·인용 검사), Redis 캐시, Langfuse 기록, 임베딩·소형 분류는 KServe 오픈 모델(CPU). LLM은 숫자를 만들지 않는다(자리표시자). 프롬프트는 `prompts/<작업>/v<번호>.md`. 설계 6-A절, ADR 0010.
+- **보안 기준선(ADR 0011, 설계 6-B절):** 최소 권한 RBAC, 기본 거부 NetworkPolicy(외부 송신은 LLM 게이트웨이만, 시연은 Calico), Sealed Secrets + gitleaks, Trivy·SBOM·cosign, Pod Security `restricted`, 개인정보 자동 검사, 감사 기록. 새 매니페스트는 securityContext(non-root, readOnlyRootFilesystem, allowPrivilegeEscalation false, drop ALL)와 리소스 제한을 기본으로 넣는다. 평문 Secret·admin/admin은 kind 개발 한정.
+- 결정 기록: `docs/adr/`(설계 결정, 한 장씩), `docs/worklog.md`(날짜별 작업·문제·해결). 결정이나 큰 문제가 생기면 둘 다 갱신.
 - 이 기존 클러스터 `kind`(`kind-control-plane`)는 사용자 것이므로 건드리지 않는다.
 
 ## WSL 명령 실행 규칙 (중요)
