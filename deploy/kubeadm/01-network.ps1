@@ -26,5 +26,14 @@ if (-not (Get-NetNat -Name $NatName -ErrorAction SilentlyContinue)) {
     Write-Host "NAT 생성: $NatName ($NatRange)"
 } else { Write-Host "NAT 있음: $NatName" }
 
+# WSL(별도 가상 네트워크)에서 VM으로 SSH가 닿도록 두 어댑터 사이 전달을 켠다.
+# (Windows에서는 VM에 닿아도 WSL에서는 안 닿는 문제, 2026-11-29)
+Get-NetIPInterface -AddressFamily IPv4 |
+    Where-Object { $_.InterfaceAlias -match 'WSL|k8s-internal' } |
+    Set-NetIPInterface -Forwarding Enabled
+Get-NetIPInterface -AddressFamily IPv4 |
+    Where-Object { $_.InterfaceAlias -match 'WSL|k8s-internal' } |
+    Select-Object InterfaceAlias, Forwarding
+
 Get-VMSwitch -Name $SwitchName | Select-Object Name, SwitchType
 Get-NetNat -Name $NatName | Select-Object Name, InternalIPInterfaceAddressPrefix
