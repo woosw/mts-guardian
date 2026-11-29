@@ -1,0 +1,41 @@
+# CLAUDE.md — mts-guardian
+
+MTS 장애 손님 보호 시스템. MLOps/LLMOps 취업 포트폴리오 (1인, 기간 제한 없이 전부 구현).
+설계 원본: `C:\Users\sun\OneDrive - sunwoo\하나증권\포트폴리오_설계_MTS.md` (결정이 바뀌면 여기도 갱신)
+데이터는 합성 데이터 + 공개 시세만 사용.
+
+## 확정된 기술 결정
+- 개발 클러스터: WSL2 `Ubuntu-24.04` + Docker + **kind** 클러스터 `mts-guardian` (control-plane 1, worker 2), context `kind-mts-guardian`
+- 로컬 레지스트리: `localhost:5001` (컨테이너 `kind-registry`, kind 네트워크 연결됨)
+- 배포 클러스터(예정): Hyper-V VM 3대 + kubeadm + containerd + Calico + MetalLB
+- ML 파이프라인: **Kubeflow Pipelines 2.18.2** (standalone, `env/platform-agnostic`, ns `kubeflow`), Katib
+- 데이터 배치/스케줄: **Airflow** (Helm, KubernetesExecutor, `airflow/dags/`). 드리프트 시 KFP 재학습 실행
+- 모델 서빙: KServe / 실험·모델 관리: MLflow
+- 메시지 큐: **Apache Kafka (KRaft) + Strimzi 오퍼레이터**. 캐시: Redis (큐 아님)
+- 이미지 빌드: 로컬 Docker, 클러스터 안 Kaniko(유지되는 포크) → `localhost:5001`
+- 백엔드 FastAPI + Kafka 소비자 워커 / 프론트엔드 Next.js (customer, ops, counselor)
+- 원칙: 상태 있는 시스템은 오퍼레이터, 우리 앱은 Helm 차트. 컨테이너는 non-root.
+- 이 기존 클러스터 `kind`(`kind-control-plane`)는 사용자 것이므로 건드리지 않는다.
+
+## WSL 명령 실행 규칙 (중요)
+- PowerShell에서 `wsl -- bash -lc "..."`로 넘기면 `$`·따옴표가 깨진다. **스크립트 파일로 저장하고** 실행:
+  `wsl -d Ubuntu-24.04 -- bash /mnt/c/<경로>/script.sh`
+- Windows에서 쓴 .sh는 CRLF 제거: `sed -i 's/\r$//' file.sh`
+- kubectl은 `~/.local/bin` → 스크립트 안에서 `export PATH="$HOME/.local/bin:$PATH"`
+- **WSL은 명령이 끝나면 유휴 종료되어 kind 노드도 멈춘다.** 작업 중엔 백그라운드로 `wsl -d Ubuntu-24.04 -- sleep infinity`를 띄워 둔다. 노드가 멈췄으면 `deploy/kind/start.sh`. 재시작 직후 RBAC Forbidden은 1분 정도 기다리면 풀린다.
+- 출력은 필요한 줄만 남긴다 (`| tail`, `--no-headers`) — 토큰 절약.
+
+## 진행 상태
+- [x] kubectl, docker 그룹, kind + 레지스트리, KFP 설치 요청
+- [x] KFP 정상화 · 데모 파이프라인(`ml/pipelines/demo_detection.py`, `ml/run_in_docker.sh`) · UI(`deploy/kfp/ui.sh`, http://localhost:8090) · 스크린샷(`docs/capture/capture.sh`)
+- KFP SDK venv: WSL `~/venvs/kfp` (kfp 2.18.2)
+- 세션이 끊겼다 이어지면, 작업을 맡기기 전에 파일 수정 시각과 실행 중 프로세스부터 확인한다 (2026-11-29 이전 세션이 백그라운드로 계속 돌아 같은 작업이 두 벌 생긴 적 있음)
+- [x] Kafka(Strimzi 1.3.1, Kafka 4.3.2 KRaft): ns `kafka`, 클러스터 `mts-kafka`(노드풀 `dual-role` 3대), bootstrap `mts-kafka-kafka-bootstrap.kafka.svc:9092`, 토픽 `app-telemetry`(6p, 7d)·`order-attempts`(3p)·`incident-events`(3p) 복제 3. `deploy/kafka/` (install.sh, verify.sh), 송수신 검증 완료
+- [x] Airflow(차트 1.22.0, Airflow 3.2.2, KubernetesExecutor): ns `airflow`, 이미지 `localhost:5001/mts-airflow:20261129-025923`(DAG+컴파일된 KFP 파이프라인 포함, MLflow 연동 버전; `trigger_kfp_retrain`이 MLflow `incident-detector`에 새 버전 등록, 파라미터 mlflow_uri/min_recall), UI http://localhost:8091 (admin/admin 개발전용, `deploy/airflow/ui.sh`), DAG `market_data_daily`·`trigger_kfp_retrain` 실행 성공 확인. `deploy/airflow/` (build.sh, install.sh, ui.sh, values-kind.yaml)
+- [x] MLflow 3.18.0(직접 만든 차트 `deploy/helm/mlflow/`, 공식 postgres:17 + 프록시 아티팩트 PVC): ns `mlflow`, 서비스 `mlflow.mlflow.svc.cluster.local:5000`, 이미지 `localhost:5001/mts-mlflow:3.18.0-1`, UI http://localhost:8092 (`deploy/mlflow/ui.sh`). KFP 데모 파이프라인이 실험 `mts-detection`에 기록, 모델 `incident-detector`에 alias `staging`/`production`.
+- [x] KServe v0.21.0 (Helm `kserve-crd`+`kserve-resources`, **RawDeployment** 모드, Knative/Istio 없음, canary 분할 불가) + cert-manager v1.21.3: ns `kserve`(컨트롤러)·`serving`, InferenceService `incident-detector`(커스텀 predictor `localhost:5001/mts-detector:0.1.0`, 코드 `serving/predictor/`, 시작 시 `models:/incident-detector@production` 로드, 응답에 `model_version`). 엔드포인트 `http://incident-detector-predictor.serving.svc.cluster.local/v1/models/incident-detector:predict`, 포트포워딩 `deploy/kserve/ui.sh` → 127.0.0.1:8093. 롤백 = MLflow alias 이동 + `deploy/kserve/restart.sh` (`kubectl rollout restart`는 KServe가 되돌려 안 됨). `deploy/kserve/` (install/build/ui/predict/restart.sh, isvc.yaml, sample.json)
+- [ ] Katib, Kaniko
+- [ ] 11단계 구현 (설계 문서 7절)
+
+## 문서
+- `docs/setup.md`: 사용자가 혼자 따라 할 수 있는 설정 가이드. 설치 단계를 추가할 때마다 같은 형식(어디서 → 명령 → 설명 → 확인)으로 갱신.

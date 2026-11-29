@@ -1,0 +1,93 @@
+# kind(mts-guardian) 개발용 Airflow 값. 차트 apache-airflow/airflow
+# 이미지 태그는 install.sh 가 --set images.airflow.tag=<tag> 로 넣는다.
+executor: KubernetesExecutor
+
+images:
+  airflow:
+    repository: localhost:5001/mts-airflow
+    tag: latest        # install.sh 가 덮어씀
+    pullPolicy: IfNotPresent
+
+# 개발 전용 로그인 (admin/admin) — 운영에서는 절대 사용 금지
+createUserJob:
+  useHelmHooks: false      # helm --wait 와 훅(post-install)이 교착되므로 일반 Job 으로 실행
+  defaultUser:
+    enabled: true
+    role: Admin
+    username: admin
+    password: admin
+    email: admin@example.com
+    firstName: admin
+    lastName: user
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+
+migrateDatabaseJob:
+  useHelmHooks: false
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+
+# DAG는 이미지에 포함 → 별도 볼륨/gitSync 없음
+dags:
+  persistence:
+    enabled: false
+  gitSync:
+    enabled: false
+
+# KubernetesExecutor 라서 불필요한 구성요소는 끈다
+redis:
+  enabled: false
+flower:
+  enabled: false
+statsd:
+  enabled: false
+triggerer:
+  enabled: false
+
+# 내장 PostgreSQL (개발용, 작게)
+postgresql:
+  enabled: true
+  primary:
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { memory: 512Mi }
+    persistence:
+      size: 2Gi
+
+scheduler:
+  resources:
+    requests: { cpu: 200m, memory: 512Mi }
+    limits: { memory: 1Gi }
+  # 로컬 클러스터에서는 로그 사이드카가 불필요
+  logGroomerSidecar:
+    enabled: false
+
+dagProcessor:
+  enabled: true
+  resources:
+    requests: { cpu: 200m, memory: 512Mi }
+    limits: { memory: 1Gi }
+  logGroomerSidecar:
+    enabled: false
+
+apiServer:
+  replicas: 1
+  resources:
+    requests: { cpu: 200m, memory: 768Mi }
+    limits: { memory: 1536Mi }
+
+# KubernetesExecutor 태스크 파드 (pod template)
+workers:
+  resources:
+    requests: { cpu: 100m, memory: 384Mi }
+    limits: { memory: 1Gi }
+  logGroomerSidecar:
+    enabled: false
+
+config:
+  core:
+    load_examples: "False"
+    default_timezone: "Asia/Seoul"
+  scheduler:
+    # DAG 파일 재파싱 주기 (개발 편의)
+    min_file_process_interval: "60"

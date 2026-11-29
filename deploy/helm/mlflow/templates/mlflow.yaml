@@ -1,0 +1,78 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mlflow-artifacts
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- if .Values.artifacts.storageClass }}
+  storageClassName: {{ .Values.artifacts.storageClass }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.artifacts.size }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlflow
+spec:
+  selector: {app: mlflow}
+  ports:
+    - {name: http, port: 5000, targetPort: 5000}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow
+spec:
+  replicas: 1
+  strategy: {type: Recreate}   # RWO PVC
+  selector:
+    matchLabels: {app: mlflow}
+  template:
+    metadata:
+      labels: {app: mlflow}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      initContainers:
+        - name: wait-postgres
+          image: {{ .Values.postgres.image }}
+          command: [sh, -c, "until pg_isready -h mlflow-postgres -U mlflow -d mlflow; do sleep 2; done"]
+          securityContext: {runAsUser: 999}
+      containers:
+        - name: mlflow
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: mlflow-postgres, key: POSTGRES_PASSWORD}}
+            - {name: MLFLOW_SERVER_ENABLE_JOB_EXECUTION, value: "false"}   # 잡 러너(huey 컨슈머 ~8개, 각 240MB) 끔 → 메모리 절약
+            - name: MLFLOW_BACKEND_STORE_URI
+              value: "postgresql+psycopg2://mlflow:$(POSTGRES_PASSWORD)@mlflow-postgres:5432/mlflow"
+          command: [mlflow, server]
+          args:
+            - --host=0.0.0.0
+            - --port=5000
+            - --workers={{ .Values.workers }}
+            - --serve-artifacts
+            - --artifacts-destination=/mlflow/artifacts
+            - --allowed-hosts={{ .Values.allowedHosts }}
+          ports:
+            - {name: http, containerPort: 5000}
+          readinessProbe:
+            httpGet: {path: /health, port: http, httpHeaders: [{name: Host, value: localhost}]}
+            periodSeconds: 5
+            failureThreshold: 30
+          resources:
+{{ toYaml .Values.resources | indent 12 }}
+          volumeMounts:
+            - {name: artifacts, mountPath: /mlflow/artifacts}
+      volumes:
+        - name: artifacts
+          persistentVolumeClaim: {claimName: mlflow-artifacts}

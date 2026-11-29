@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mts-guardian"
+version = "0.1.0"
+description = "MTS 장애 손님 보호 시스템 (MLOps/LLMOps 포트폴리오)"
+requires-python = ">=3.11"
+# 핵심 의존성은 단계별로 확인받고 추가한다.
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100

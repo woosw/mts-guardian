@@ -1,0 +1,45 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: serving
+---
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: incident-detector
+  namespace: serving
+  annotations:
+    serving.kserve.io/deploymentMode: RawDeployment   # Knative/Istio 없이 Deployment+Service+HPA 로 배포
+spec:
+  predictor:
+    minReplicas: 1
+    maxReplicas: 1
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      seccompProfile:
+        type: RuntimeDefault
+    containers:
+      - name: kserve-container
+        image: localhost:5001/mts-detector:0.1.0
+        args: ["--model_name=incident-detector"]
+        env:
+          - name: MLFLOW_TRACKING_URI
+            value: http://mlflow.mlflow.svc.cluster.local:5000
+          - name: REGISTERED_MODEL
+            value: incident-detector
+          - name: MODEL_ALIAS
+            value: production
+        ports:
+          - containerPort: 8080
+            protocol: TCP
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 100m
+            memory: 384Mi
+          limits:
+            memory: 1Gi

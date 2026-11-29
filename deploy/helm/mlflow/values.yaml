@@ -1,0 +1,24 @@
+image:
+  repository: localhost:5001/mts-mlflow
+  tag: "3.18.0-1"
+  pullPolicy: IfNotPresent
+
+# MLflow 3 보안 미들웨어(Host 헤더 검사). 클러스터 내부 DNS + 포트포워드(localhost) 허용.
+allowedHosts: "localhost:*,127.0.0.1:*,mlflow,mlflow:*,mlflow.mlflow,mlflow.mlflow:*,mlflow.mlflow.svc,mlflow.mlflow.svc:*,mlflow.mlflow.svc.cluster.local,mlflow.mlflow.svc.cluster.local:*"
+
+artifacts:
+  size: 5Gi
+  storageClass: ""   # 비우면 클러스터 기본(kind: standard)
+
+postgres:
+  image: postgres:17
+  size: 2Gi
+  password: mlflow-dev-only   # 개발 전용. 운영에서는 외부 Secret 사용
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+
+resources:
+  requests: {cpu: 100m, memory: 256Mi}
+  limits: {memory: 1Gi}
+workers: 2
