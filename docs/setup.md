@@ -598,14 +598,77 @@ bash deploy/kserve/predict.sh     # "model_version":"1"
 | `kubectl top` → `Metrics API not available` | kind에 metrics-server 없음 | 리소스는 요청/limit 값으로 확인 |
 
 ---
-## 15. 다음 단계 (예정)
+## 15. Katib 설치
+
+- 버전: Katib **v0.19.0** (2026-11 기준 GitHub 최신 stable), 공식 문서의 **standalone** 설치(kustomize `installs/katib-standalone`)
+- 네임스페이스: `kubeflow` (KFP와 같은 곳). 추가되는 것은 `katib-controller`, `katib-db-manager`, `katib-mysql`(자체 MySQL 8.0.29 + PVC `katib-mysql`), `katib-ui`뿐이고 CRD(Experiment/Trial/Suggestion)와 웹훅이 클러스터 범위로 생깁니다. KFP의 `mysql` 서비스·`mysql-pv-claim`과는 이름이 달라 충돌하지 않습니다(설치 전에 `kustomize` 결과로 확인).
+- **무엇을 하나:** 하이퍼파라미터 탐색 자동화. 우리는 장애 감지기(IsolationForest)의 `n_estimators`, `contamination`, `max_samples`를 바꿔 가며 학습·평가를 반복해 F1이 가장 높은 조합을 찾습니다.
+- **개념**
+  - **Experiment**: 탐색 한 건의 정의 (목표 지표, 탐색 알고리즘, 파라미터 범위, 트라이얼 템플릿, 최대 횟수).
+  - **Trial**: 파라미터 한 조합으로 도는 학습 한 번. 템플릿의 `Job`이 파드로 실행됩니다.
+  - **Suggestion**: 알고리즘(random, tpe, bayesian 등)을 돌리는 파드 `<experiment>-random-...`. 다음에 시도할 파라미터를 컨트롤러에 알려 줍니다. 처음 만들 때 알고리즘 이미지를 받느라 1분쯤 걸립니다.
+- **지표 수집(StdOut):** 컨트롤러가 트라이얼 파드에 메트릭 수집 사이드카를 주입해 컨테이너 표준출력에서 `이름=값` 줄(`f1=0.9796`)을 읽고 `katib-db-manager`를 통해 MySQL에 저장합니다. 그래서 학습 코드는 지표를 그냥 `print`하면 됩니다. 이를 위해 네임스페이스에 `katib.kubeflow.org/metrics-collector-injection=enabled` 라벨이 필요하며, standalone 매니페스트가 `kubeflow` 네임스페이스에 붙여 줍니다.
+- 코드: 트라이얼 [`ml/tuning/trial.py`](../ml/tuning/trial.py) + `Dockerfile`(non-root), 배포 [`deploy/katib/`](../deploy/katib/) (`install.sh`, `build.sh`, `experiment.yaml`, `ui.sh`, `best_to_mlflow.py`)
+
+### 15-1. 설치
+**WSL**
+```bash
+cd /mnt/c/finllm/mts-guardian
+sed -i 's/\r$//' deploy/katib/*.sh
+bash deploy/katib/install.sh      # kubectl apply -k ...katib-standalone?ref=v0.19.0 + 롤아웃 대기, 여러 번 실행해도 안전
+```
+- 확인: `kubectl -n kubeflow get pods | grep katib` → 4개 모두 `1/1 Running`
+
+### 15-2. 트라이얼 이미지 빌드
+**WSL**
+```bash
+bash deploy/katib/build.sh        # localhost:5001/mts-katib-trial:0.1.0 (python:3.12-slim + numpy/pandas/scikit-learn, uid 1000)
+docker run --rm localhost:5001/mts-katib-trial:0.1.0 --contamination 0.01   # 로컬 확인: f1=... recall=... precision=...
+```
+- `trial.py`는 KFP 데모와 같은 합성 신호(requests/error_rate/p95_ms)로 학습용 3900분을 만들고, **학습에 없던** 평가용 1950분(강도가 다른 장애 5개)에서 F1·재현율·정밀도를 계산합니다. 시드 고정이라 같은 파라미터는 같은 결과가 나옵니다. `contamination`을 0.005→0.08로 바꾸면 F1이 0.77→0.99→0.50으로 달라집니다.
+
+### 15-3. Experiment 실행
+**WSL**
+```bash
+kubectl apply -f deploy/katib/experiment.yaml
+kubectl -n kubeflow get experiment,trials          # 3개씩 병렬, 총 12개
+kubectl -n kubeflow get experiment incident-detector-tuning   # STATUS Succeeded
+```
+- 설정: 목표 `f1` 최대화(`recall`, `precision`은 보조 지표), 알고리즘 `random`, `maxTrialCount 12`, `parallelTrialCount 3`, `maxFailedTrialCount 3`, 수집기 `StdOut`, 트라이얼 파드 요청 100m / 256Mi.
+- 끝나면 사유는 `ExperimentMaxTrialsReached`(목표 0.999는 일부러 도달 불가로 둠 → 12개를 다 돎).
+
+### 15-4. 결과 읽기
+```bash
+kubectl -n kubeflow get experiment incident-detector-tuning -o jsonpath='{.status.currentOptimalTrial}'
+kubectl -n kubeflow get trials          # 각 트라이얼 상태
+```
+- 이번 실행: 12개 모두 성공, 0 실패. 최적 트라이얼 `incident-detector-tuning-hr6pxcrg` → `n_estimators=113`, `contamination=0.0105`, `max_samples=0.622` → **f1 0.9796** (recall 1.0, precision 0.96). 나머지는 F1 0.56~0.65대도 있어 `contamination`이 가장 큰 영향.
+- **UI:** `bash deploy/katib/ui.sh` → http://127.0.0.1:8094/katib/ (루트 `/`는 404). 백그라운드 포트포워딩, PID `/tmp/katib-ui.pid`, 중지 `kill $(cat /tmp/katib-ui.pid); rm /tmp/katib-ui.pid`. Experiment 목록 → `incident-detector-tuning`에서 파라미터-지표 그래프와 트라이얼별 표를 봅니다.
+- **MLflow에 기록(선택):** MLflow 포트포워딩(8092)이 떠 있는 상태에서
+  ```bash
+  ~/venvs/kfp/bin/python deploy/katib/best_to_mlflow.py   # 실험 mts-detection-tuning 에 최적 트라이얼 run 1개
+  ```
+  `currentOptimalTrial`을 `kubectl -o json`으로 읽어 파라미터와 지표를 기록합니다. 아직은 수동 실행이고, 최적 파라미터를 KFP 학습에 자동 반영하는 것은 다음 과제입니다.
+- 다시 돌리려면 `kubectl -n kubeflow delete experiment incident-detector-tuning` 후 다시 apply (Experiment 이름은 재사용 불가).
+
+### 15-5. 문제 해결
+
+| 증상 | 원인 | 해결 |
+|---|---|---|
+| Trial이 `Running`인데 파드가 안 생김, 컨트롤러 로그에 `Failed to mutate Trial's pod ... Get "https://localhost:5001/v2/": connection refused` | `command`를 안 주면 katib-controller가 레지스트리에서 이미지의 ENTRYPOINT를 조회하는데, 컨트롤러 파드에서 `localhost:5001`은 자기 자신이라 접근 불가 | 트라이얼 컨테이너에 `command: ["python","-u","/app/trial.py"]`를 명시 (조회 생략) |
+| 지표가 안 잡힘(`Unavailable`) | 네임스페이스 라벨 없음, 또는 출력 형식이 `name=value`가 아님 | `kubectl get ns kubeflow --show-labels`로 `metrics-collector-injection=enabled` 확인, `print(f"f1={v:.4f}")` 형태 사용 |
+| 첫 Experiment가 1~2분 멈춘 듯 | Suggestion 이미지(`suggestion-hyperopt`)를 ghcr.io에서 처음 받는 중 | 기다리기 (`kubectl -n kubeflow get pods`) |
+| `kubectl delete experiment` 후 같은 이름 재생성이 막힘 | 이전 Trial/Suggestion 정리 중 | 삭제가 끝난 뒤(`--wait`) apply |
+
+---
+## 16. 다음 단계 (예정)
 
 - [x] Kubeflow Pipelines 단독 설치
 - [x] Kafka (Strimzi, KRaft) 설치 + 송수신 검증
 - [x] Airflow 설치 (차트 1.22.0 / Airflow 3.2.2) + 샘플 DAG 2개
 - [x] MLflow 3.18.0 설치 + KFP 파이프라인 연동 (모델 `incident-detector`, alias staging/production)
 - [x] KServe v0.21.0 (RawDeployment) + cert-manager 설치, MLflow `production` alias 모델 서빙
-- [ ] Katib 설치
+- [x] Katib v0.19.0 (standalone) + 장애 감지기 하이퍼파라미터 탐색 Experiment (최적 f1 0.9796)
 - [ ] Kaniko로 클러스터 안에서 이미지 빌드 → `localhost:5001` 푸시
 - [ ] Hyper-V VM 3대 + kubeadm 클러스터 (별도 문서)
 

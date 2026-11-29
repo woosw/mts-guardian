@@ -59,6 +59,11 @@
 - 막힘 2: `kubectl rollout restart`를 KServe 컨트롤러가 되돌림 → ISVC 어노테이션 패치로 재시작(`restart.sh`).
 - 한계: Raw 모드라 카나리 분할·0으로 축소 없음, 인그레스 없음(URL이 example.com), 재시작 후 포트포워딩 재생성 필요.
 
+**Katib v0.19.0 (standalone)**
+- kustomize `katib-standalone`을 `kubeflow` 네임스페이스에 설치(KFP mysql과 이름 충돌 없음 확인). 장애 감지기 IsolationForest 하이퍼파라미터 탐색 Experiment `incident-detector-tuning`(random, 12개/병렬 3, StdOut 수집) 실행 → 12개 전부 성공, 최적 f1 0.9796 (n_estimators 113, contamination 0.0105, max_samples 0.622). 최적값을 MLflow `mts-detection-tuning`에 기록. UI 8094.
+- 막힘: 트라이얼 파드가 안 생김 — 컨트롤러가 `command` 없는 이미지의 ENTRYPOINT를 `localhost:5001`에서 조회하다 실패(컨트롤러 파드엔 그 주소가 없음) → 컨테이너에 `command` 명시로 해결.
+- 한계: 트라이얼 코드는 KFP 컴포넌트와 합성 데이터 로직을 복제(컴포넌트가 함수 안 import 구조라). 최적 파라미터를 KFP 학습에 자동 반영하지는 않음(수동 기록만). 합성 데이터라 F1이 낙관적.
+
 **기록 체계**
 - ADR 9장, 작업 일지(이 문서) 작성. git 초기화 예정.
 

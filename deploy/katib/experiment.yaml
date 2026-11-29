@@ -1,0 +1,75 @@
+# IsolationForest 장애 감지기 하이퍼파라미터 탐색 (Katib Experiment)
+# 네임스페이스 kubeflow 는 설치 시 katib.kubeflow.org/metrics-collector-injection=enabled 라벨이 붙는다.
+apiVersion: kubeflow.org/v1beta1
+kind: Experiment
+metadata:
+  name: incident-detector-tuning
+  namespace: kubeflow
+spec:
+  objective:
+    type: maximize
+    goal: 0.999            # 거의 도달 불가 → 12개를 다 돌고 MaxTrialsReached 로 끝남
+    objectiveMetricName: f1
+    additionalMetricNames:
+      - recall
+      - precision
+  algorithm:
+    algorithmName: random
+  parallelTrialCount: 3
+  maxTrialCount: 12
+  maxFailedTrialCount: 3
+  metricsCollectorSpec:
+    collector:
+      kind: StdOut         # 컨테이너 표준출력의 `name=value` 줄을 읽는다
+  parameters:
+    - name: n_estimators
+      parameterType: int
+      feasibleSpace:
+        min: "20"
+        max: "300"
+    - name: contamination
+      parameterType: double
+      feasibleSpace:
+        min: "0.002"
+        max: "0.08"
+    - name: max_samples
+      parameterType: double
+      feasibleSpace:
+        min: "0.1"
+        max: "1.0"
+  trialTemplate:
+    primaryContainerName: training-container
+    trialParameters:
+      - name: nEstimators
+        description: 트리 개수
+        reference: n_estimators
+      - name: contamination
+        description: 이상치 비율 가정
+        reference: contamination
+      - name: maxSamples
+        description: 트리당 표본 비율
+        reference: max_samples
+    trialSpec:
+      apiVersion: batch/v1
+      kind: Job
+      spec:
+        template:
+          spec:
+            containers:
+              - name: training-container
+                image: localhost:5001/mts-katib-trial:0.1.0
+                imagePullPolicy: IfNotPresent
+                # command 를 명시해야 한다: 비어 있으면 katib-controller 가 레지스트리에서 ENTRYPOINT 를 조회하는데,
+                # 컨트롤러 파드에서는 localhost:5001 에 접근할 수 없어 파드 생성이 막힌다.
+                command: ["python", "-u", "/app/trial.py"]
+                args:
+                  - "--n_estimators=${trialParameters.nEstimators}"
+                  - "--contamination=${trialParameters.contamination}"
+                  - "--max_samples=${trialParameters.maxSamples}"
+                resources:
+                  requests:
+                    cpu: 100m
+                    memory: 256Mi
+                  limits:
+                    memory: 512Mi
+            restartPolicy: Never
