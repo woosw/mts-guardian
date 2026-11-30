@@ -1,0 +1,11 @@
+# ⚠ 더 이상 배포에 쓰지 않음 (참고용 기록). 실제 배포는 Helm 차트 deploy/helm/mts-backend.
+#   이미지 태그도 이제 deploy/argocd/apps.yaml의 helm.valuesObject.image.tag에서 관리한다.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - backend.yaml
+# newName/newTag는 CI(image 잡)가 main push마다 바꿔 커밋한다. 손으로 고치지 않는다.
+images:
+  - name: backend
+    newName: ghcr.io/woosw/mts-guardian-backend
+    newTag: latest

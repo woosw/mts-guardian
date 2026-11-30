@@ -1,0 +1,118 @@
+# ⚠ 더 이상 배포에 쓰지 않음 (참고용 기록). 실제 배포는 Helm 차트 deploy/helm/mts-backend,
+#   Argo CD 앱 mts-backend도 그 차트를 가리킨다(deploy/argocd/apps.yaml). 이 파일은 차트로 옮기기 전 평문 버전.
+# 백엔드 API + Kafka 워커 2개 + DB 마이그레이션 Job. 이미지 하나를 명령만 바꿔 쓴다 (Dockerfile.api).
+# 이미지 태그는 kustomization.yaml에서 CI가 바꾼다.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-env
+  namespace: mts-guardian
+data:
+  KAFKA_BOOTSTRAP: mts-kafka-kafka-bootstrap.kafka.svc:9092
+---
+# 마이그레이션: Argo CD가 동기화 전에 먼저 실행한다 (PreSync 훅). 실패하면 배포가 멈춘다.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: backend-migrate
+  namespace: mts-guardian
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      imagePullSecrets: [{ name: ghcr-pull }]
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: migrate
+          image: backend
+          command: ["alembic", "upgrade", "head"]
+          envFrom: [{ secretRef: { name: mts-db } }]
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend-api
+  namespace: mts-guardian
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: backend-api } }
+  template:
+    metadata: { labels: { app: backend-api } }
+    spec:
+      imagePullSecrets: [{ name: ghcr-pull }]
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: api
+          image: backend
+          ports: [{ containerPort: 8000 }]
+          envFrom: [{ configMapRef: { name: backend-env } }, { secretRef: { name: mts-db } }]
+          readinessProbe: { tcpSocket: { port: 8000 }, periodSeconds: 5 }
+          livenessProbe: { tcpSocket: { port: 8000 }, periodSeconds: 20, failureThreshold: 3 }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+---
+# kind cluster.yaml이 노드 30081을 호스트 8081로 열어 둔다 → http://localhost:8081
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend-api
+  namespace: mts-guardian
+spec:
+  type: NodePort
+  selector: { app: backend-api }
+  ports: [{ port: 8000, targetPort: 8000, nodePort: 30081 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker-attempts
+  namespace: mts-guardian
+spec:
+  replicas: 1   # order-attempts 파티션 3개 → 최대 3까지 늘릴 수 있음
+  selector: { matchLabels: { app: worker-attempts } }
+  template:
+    metadata: { labels: { app: worker-attempts } }
+    spec:
+      imagePullSecrets: [{ name: ghcr-pull }]
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: worker
+          image: backend
+          command: ["python", "-m", "mts_guardian.workers.run", "attempts"]
+          envFrom: [{ configMapRef: { name: backend-env } }, { secretRef: { name: mts-db } }]
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker-incidents
+  namespace: mts-guardian
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: worker-incidents } }
+  template:
+    metadata: { labels: { app: worker-incidents } }
+    spec:
+      imagePullSecrets: [{ name: ghcr-pull }]
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: worker
+          image: backend
+          command: ["python", "-m", "mts_guardian.workers.run", "incidents"]
+          envFrom: [{ configMapRef: { name: backend-env } }, { secretRef: { name: mts-db } }]
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
