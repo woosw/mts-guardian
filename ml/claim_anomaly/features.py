@@ -103,4 +103,6 @@ def rule_score(f: dict) -> float:
     """기준선: 사람이 바로 떠올릴 단순 규칙 점수 (0~1)."""
     s = 0.5 * (1 - f["cat_incident_failure"]) + 0.1 * f["n_diffs"]
     s += 0.2 * (f["dup_same"] > 0) + 0.2 * (f["outside_min"] > 0)
+    # 수량 비율: 기록 대비 배수가 클수록 의심 (log 3 ≈ 20배에서 최대). 생성기 경계에 맞춘 문턱은 쓰지 않는다
+    s += 0.4 * min(1.0, f["abs_log_qty_ratio"] / 3)
     return min(1.0, s)
