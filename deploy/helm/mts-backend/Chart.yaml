@@ -1,0 +1,6 @@
+apiVersion: v2
+name: mts-backend
+description: MTS Guardian 백엔드 (API + Kafka 워커 2개 + DB 마이그레이션 훅 + Strimzi 토픽)
+type: application
+version: 0.1.0
+appVersion: "dev"

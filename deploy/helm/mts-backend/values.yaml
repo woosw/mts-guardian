@@ -1,0 +1,55 @@
+# MTS Guardian 백엔드 차트 기본값. deploy/k8s/backend/backend.yaml(평문)을 옮긴 것.
+image:
+  repository: mts-guardian/backend
+  tag: dev
+  pullPolicy: IfNotPresent      # kubeadm: 레지스트리 없이 각 노드에 ctr import
+imagePullSecrets: []            # GHCR 비공개면 [{ name: ghcr-pull }]
+
+# DB 접속: DATABASE_URL을 담은 Secret (deploy/argocd/secrets.sh가 만든다)
+db:
+  secretName: mts-db
+
+kafka:
+  bootstrap: mts-kafka-kafka-bootstrap.kafka.svc:9092
+  topics:
+    create: true                # Strimzi KafkaTopic 생성
+    namespace: kafka
+    cluster: mts-kafka
+    partitions: 3
+    replicas: 3
+    dlqReplicas: 3
+    names: [order-attempts, incident-events]   # 각각 <이름>.dlq도 만든다
+
+llm:
+  gatewayUrl: ""                # 예: http://litellm.llm.svc:4000 (비우면 규칙 기반으로 대체)
+  appKeySecret:                 # LLM_API_KEY를 담은 Secret. Secret은 같은 ns에 있어야 함
+    name: ""                    # 예: llm-app-key (llm ns의 llm-app-key를 복사해 둔다)
+    key: key
+
+extraEnv: {}
+
+migration:
+  enabled: true                 # helm pre-install/pre-upgrade 훅 + Argo CD PreSync
+  backoffLimit: 3
+
+api:
+  replicas: 1
+  port: 8000
+  service:
+    type: LoadBalancer          # kubeadm: MetalLB. kind는 NodePort + nodePort 30081
+    nodePort: null
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
+workers:
+  attempts:
+    replicas: 1                 # order-attempts 파티션 3개 → 최대 3
+  incidents:
+    replicas: 1
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
+podSecurityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
+containerSecurityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }

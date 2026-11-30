@@ -1,0 +1,26 @@
+{{- range $name, $w := dict "attempts" .Values.workers.attempts "incidents" .Values.workers.incidents }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker-{{ $name }}
+  labels: {{- include "mtsb.labels" $ | nindent 4 }}
+spec:
+  replicas: {{ $w.replicas }}
+  selector: { matchLabels: { app: worker-{{ $name }} } }
+  template:
+    metadata:
+      labels: { app: worker-{{ $name }} }
+      annotations:
+        checksum/env: {{ include (print $.Template.BasePath "/configmap.yaml") $ | sha256sum }}
+    spec:
+      {{- include "mtsb.podCommon" $ | nindent 6 }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: worker
+          image: {{ include "mtsb.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: ["python", "-m", "mts_guardian.workers.run", "{{ $name }}"]
+          {{- include "mtsb.env" $ | nindent 10 }}
+          resources: {{- toYaml $.Values.workers.resources | nindent 12 }}
+{{- end }}

@@ -1,0 +1,21 @@
+{{- if .Values.kafka.topics.create }}
+{{- $t := .Values.kafka.topics }}
+{{- range $t.names }}
+{{- range $topic := list . (printf "%s.dlq" .) }}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: {{ $topic }}
+  namespace: {{ $t.namespace }}
+  labels:
+    strimzi.io/cluster: {{ $t.cluster }}
+    {{- include "mtsb.labels" $ | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep   # 차트를 지워도 토픽 데이터는 남긴다
+spec:
+  partitions: {{ if hasSuffix ".dlq" $topic }}1{{ else }}{{ $t.partitions }}{{ end }}
+  replicas: {{ if hasSuffix ".dlq" $topic }}{{ $t.dlqReplicas }}{{ else }}{{ $t.replicas }}{{ end }}
+{{- end }}
+{{- end }}
+{{- end }}
