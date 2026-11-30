@@ -11,7 +11,7 @@ cleanup() { docker rm -f it-pg it-kafka it-api it-w-att it-w-inc >/dev/null 2>&1
 [ "${1:-}" = "--keep" ] || trap cleanup EXIT
 cleanup
 
-echo "== build"; docker build -q -f backend/Dockerfile.api -t $IMG backend >/dev/null
+echo "== build"; docker build -q --build-context prompts=prompts -f backend/Dockerfile.api -t $IMG backend >/dev/null
 docker network create $NET >/dev/null
 docker run -d --name it-pg --network $NET -e POSTGRES_USER=guardian -e POSTGRES_PASSWORD=guardian \
   -e POSTGRES_DB=guardian postgres:17 >/dev/null

@@ -2,8 +2,10 @@
 #   API:    uvicorn --factory mts_guardian.api.main:create_app --host 0.0.0.0 --port 8000
 #   워커:   python -m mts_guardian.workers.run attempts|incidents
 #   마이그: alembic upgrade head
+# 빌드: docker build --build-context prompts=prompts -f backend/Dockerfile.api backend
+#   (프롬프트는 저장소 루트 prompts/에 있어서 별도 입력으로 넘긴다. 빠뜨리면 빌드가 실패한다)
 FROM python:3.12-slim
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app/src
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app/src PROMPTS_DIR=/app/prompts
 WORKDIR /app
 RUN pip install --no-cache-dir --root-user-action=ignore \
       fastapi==0.115.6 uvicorn==0.32.1 SQLAlchemy==2.0.36 alembic==1.14.0 \
@@ -11,6 +13,7 @@ RUN pip install --no-cache-dir --root-user-action=ignore \
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY src ./src
+COPY --from=prompts . ./prompts
 RUN useradd -u 10001 -M app
 USER 10001
 EXPOSE 8000
