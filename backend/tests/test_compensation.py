@@ -50,9 +50,10 @@ def test_balance_holdings_and_cap():
 
 def test_reconcile_categories():
     attempts = [att("a1", 1), att("a2", 30, status="filled", inc=None, cust="C2")]
-    claim = lambda cid, cust, m, sym="X": {"claim_id": cid, "customer_id": cust, "claimed": {
-        "symbol": sym, "side": "buy", "price": 1000, "qty": 10,
-        "time": f"2026-11-27T09:{m:02d}:00+09:00"}}
+    def claim(cid, cust, m, sym="X"):
+        return {"claim_id": cid, "customer_id": cust, "claimed": {
+            "symbol": sym, "side": "buy", "price": 1000, "qty": 10,
+            "time": f"2026-11-27T09:{m:02d}:00+09:00"}}
     assert reconcile(claim("c1", "C1", 1), attempts, [INC]).category == "incident_failure"
     assert reconcile(claim("c2", "C2", 30), attempts, [INC]).category == "filled"
     assert reconcile(claim("c3", "C9", 1), attempts, [INC]).category == "no_record"

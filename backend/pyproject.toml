@@ -20,7 +20,7 @@ api = [
   "redis==5.2.1",
   "confluent-kafka==2.6.1",
 ]
-dev = ["pytest>=8", "ruff>=0.5", "httpx==0.28.1"]
+dev = ["pytest>=8", "ruff==0.17.6", "httpx==0.28.1"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -30,3 +30,8 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
+
+[tool.ruff.lint]
+# 규칙을 명시해 ruff 버전이 올라가 기본 규칙이 늘어나도 CI가 갑자기 깨지지 않게 한다.
+# E4·E7·E9·F = ruff의 전통적 기본값 (import 정렬 I는 기존 코드 정리 후 추가)
+select = ["E4", "E7", "E9", "F"]

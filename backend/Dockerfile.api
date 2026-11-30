@@ -9,7 +9,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app/src PROMPTS_DIR
 WORKDIR /app
 RUN pip install --no-cache-dir --root-user-action=ignore \
       fastapi==0.115.6 uvicorn==0.32.1 SQLAlchemy==2.0.36 alembic==1.14.0 \
-      "psycopg[binary]==3.2.3" redis==5.2.1 confluent-kafka==2.6.1
+      "psycopg[binary]==3.2.3" redis==5.2.1 confluent-kafka==2.6.1 \
+      numpy==2.1.3 kiwipiepy==0.24.1
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY src ./src
