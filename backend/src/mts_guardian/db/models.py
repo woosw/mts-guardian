@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -80,6 +80,10 @@ class Claim(Base):
     attempt_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     incident_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     diffs: Mapped[list] = mapped_column(JSON, default=list)
+    # 검토 우선순위 점수 (claim-anomaly). 보상 금액과 무관. 모델 서버 장애면 NULL
+    review_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    review_score_model: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    review_scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Decision(Base):

@@ -125,12 +125,41 @@ def submit_claim(s: Session, customer_id: str, claimed: dict, channel: str = "ap
                   attempts, incidents)
     cl.category, cl.attempt_id, cl.incident_id, cl.diffs = (
         r.category, r.attempt_id, r.incident_id, r.diffs)
+    _attach_review_score(s, cl, attempts, incidents)  # 검토 순서용. 보상 판정에는 넘기지 않는다
     s.add(cl)
     audit(s, customer_id, "claim_submitted", cl.claim_id, category=r.category)
     if r.category == "incident_failure":
         decide_for(s, customer_id, _get(s, Incident, r.incident_id))
     s.commit()
     return cl
+
+
+def _attach_review_score(s: Session, cl: Claim, attempts: list[dict], incidents: list[dict]) -> None:
+    """claim-anomaly 점수를 붙인다. 모델 서버가 없거나 실패하면 NULL 로 두고 넘어간다."""
+    from datetime import datetime, timezone
+
+    from .review import client as review
+    from .review.features import claim_features
+
+    now = datetime.now(timezone.utc)
+    others = [{"claim_id": o.claim_id, "customer_id": o.customer_id, "claimed": o.claimed,
+               "submitted_at": o.submitted_at.isoformat() if o.submitted_at else None}
+              for o in s.scalars(select(Claim).where(Claim.customer_id == cl.customer_id))]
+    try:
+        f = claim_features({"claim_id": cl.claim_id, "customer_id": cl.customer_id,
+                            "claimed": cl.claimed, "submitted_at": now.isoformat()},
+                           attempts, incidents, others)
+    except Exception:  # 입력값을 못 만들면(형식이 다른 주장 등) 점수 없이
+        return
+    rs = review.score(f)
+    if rs is not None:
+        cl.review_score, cl.review_score_model, cl.review_scored_at = rs.score, rs.model, now
+
+
+def review_queue(s: Session, limit: int = 100) -> list[Claim]:
+    """운영 검토 큐: 점수 없는 건 먼저(사람이 봐야 함), 그다음 점수 높은 순."""
+    return list(s.scalars(select(Claim).order_by(
+        Claim.review_score.desc().nulls_first(), Claim.submitted_at).limit(min(limit, 1000))))
 
 
 def decision_of_claim(s: Session, cl: Claim) -> Decision | None:

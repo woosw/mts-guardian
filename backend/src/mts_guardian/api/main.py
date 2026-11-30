@@ -195,6 +195,15 @@ def create_app(db: Database | None = None, bus: EventBus | None = None) -> FastA
             q = q.where(Decision.status == status)
         return s.scalars(q.limit(500)).all()
 
+    @app.get("/ops/claims/review")
+    def review_queue(limit: int = 100, _: str = Depends(ops), s: Session = Depends(get_session)):
+        """검토 큐: 점수 없는 건 먼저, 그다음 claim-anomaly 점수 높은 순. 손님 응답에는 점수를 싣지 않는다."""
+        return [{"claim_id": c.claim_id, "customer_id": c.customer_id, "channel": c.channel,
+                 "category": c.category, "diffs": c.diffs, "claimed": c.claimed,
+                 "submitted_at": c.submitted_at.isoformat() if c.submitted_at else None,
+                 "review_score": c.review_score, "review_score_model": c.review_score_model}
+                for c in svc.review_queue(s, limit)]
+
     @app.get("/ops/audit")
     def audit_log(limit: int = 100, _: str = Depends(ops), s: Session = Depends(get_session)):
         rows = s.scalars(select(AuditLog).order_by(AuditLog.id.desc()).limit(min(limit, 1000)))
