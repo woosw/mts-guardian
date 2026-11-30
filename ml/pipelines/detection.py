@@ -17,6 +17,11 @@ from typing import NamedTuple
 from kfp import client, dsl
 from kfp.dsl import Dataset, Input, Metrics, Model, Output
 
+try:  # python ml/pipelines/detection.py 로 실행할 때와 패키지로 import 할 때 둘 다
+    from ops import katib_best, kserve_rollout
+except ImportError:
+    from ml.pipelines.ops import katib_best, kserve_rollout
+
 ML_IMAGE = "localhost:5001/mts-ml:0.3.1"  # scripts/build_datafactory.sh
 MLFLOW_URI = "http://mlflow.mlflow.svc.cluster.local:5000"
 MODEL_NAME = "incident-detector-tod"
@@ -50,8 +55,10 @@ def train_select(
     train_a: Input[Dataset], train_b: Input[Dataset],
     val_a: Input[Dataset], val_a_inc: Input[Dataset], val_b: Input[Dataset], val_b_inc: Input[Dataset],
     max_false_alarms: float, mlflow_uri: str, model: Output[Model], metrics: Output[Metrics],
+    katib_found: bool = False, katib_trial: str = "", katib_n_estimators: int = 200,
+    katib_contamination: float = 0.01, katib_max_samples: float = 1.0,
 ) -> NamedTuple("TrainOut", [("run_id", str), ("detector", str), ("k", int)]):
-    """기준선 → 후보(통계 z / Isolation Forest) × 연속 k분 → 검증일 2일에서 선택 → MLflow."""
+    """기준선 → 후보(통계 z / Isolation Forest / Katib 최적값) × 연속 k분 → 검증일 2일에서 선택 → MLflow."""
     import json
     import pickle
 
@@ -82,6 +89,12 @@ def train_select(
         m = IsolationForest(n_estimators=200, contamination=c, random_state=0).fit(X[FEATURES])
         cands.append((f"iforest c={c}", {"type": "iforest", "model": m, "contamination": c},
                       (m.predict(xv[FEATURES]) == -1).astype(int)))
+    if katib_found:  # Katib 최적 트라이얼 값 (ops.katib_best)
+        m = IsolationForest(n_estimators=katib_n_estimators, contamination=katib_contamination,
+                            max_samples=katib_max_samples, random_state=0).fit(X[FEATURES])
+        cands.append((f"iforest katib {katib_trial}",
+                      {"type": "iforest", "model": m, "contamination": katib_contamination},
+                      (m.predict(xv[FEATURES]) == -1).astype(int)))
 
     mlflow.set_tracking_uri(mlflow_uri)
     mlflow.set_experiment("mts-detection")
@@ -99,7 +112,7 @@ def train_select(
         _, name, det, k, r = best
         mlflow.log_params({"detector": name, "k": k, "features": ",".join(FEATURES),
                            "max_false_alarms": max_false_alarms, "val_days": n_days,
-                           "val_incidents": len(vinc)})
+                           "val_incidents": len(vinc), "katib_trial": katib_trial or "-"})
         mlflow.log_metrics({f"val_{n}": x for n, x in r.items()})
         mlflow.log_dict({"trials": trials}, "selection_trials.json")
         with open(model.path, "wb") as f:
@@ -184,7 +197,12 @@ def register_promote(model: Input[Model], run_id: str, recall: float, false_alar
 def detection_pipeline(
     customers: int = 3000, incidents: int = 6,
     min_recall: float = 0.8, max_false_alarms: float = 3.0, mlflow_uri: str = MLFLOW_URI,
+    katib_experiment: str = "incident-detector-tuning",   # "" 이면 Katib 후보 없이
+    serving_isvc: str = "",   # incident-detector-tod 를 서빙하는 ISVC 이름 (지금은 없음 → 갱신 건너뜀)
 ):
+    kb = katib_best(experiment=katib_experiment, namespace="kubeflow", mlflow_uri=mlflow_uri)
+    kb.set_display_name("Katib 최적 트라이얼")
+    kb.set_caching_options(False)  # 실험 상태가 바뀌어도 캐시를 쓰지 않게
     days = {}
     for role, day, seed in [("train-a", "2026-11-17", 42), ("train-b", "2026-11-18", 45),
                             ("val-a", "2026-11-19", 44), ("val-b", "2026-11-20", 46),
@@ -196,13 +214,19 @@ def detection_pipeline(
     i = lambda r: days[r].outputs["incidents_out"]  # noqa: E731
     tr = train_select(train_a=f("train-a"), train_b=f("train-b"),
                       val_a=f("val-a"), val_a_inc=i("val-a"), val_b=f("val-b"), val_b_inc=i("val-b"),
-                      max_false_alarms=max_false_alarms, mlflow_uri=mlflow_uri)
+                      max_false_alarms=max_false_alarms, mlflow_uri=mlflow_uri,
+                      katib_found=kb.outputs["found"], katib_trial=kb.outputs["trial"],
+                      katib_n_estimators=kb.outputs["n_estimators"],
+                      katib_contamination=kb.outputs["contamination"],
+                      katib_max_samples=kb.outputs["max_samples"])
     ev = evaluate(test_a=f("test-a"), test_a_inc=i("test-a"), test_b=f("test-b"),
                   test_b_inc=i("test-b"), model=tr.outputs["model"], mlflow_uri=mlflow_uri,
                   run_id=tr.outputs["run_id"])
-    register_promote(model=tr.outputs["model"], run_id=tr.outputs["run_id"],
-                     recall=ev.outputs["recall"], false_alarms=ev.outputs["false_alarms"],
-                     min_recall=min_recall, max_false_alarms=max_false_alarms, mlflow_uri=mlflow_uri)
+    rp = register_promote(model=tr.outputs["model"], run_id=tr.outputs["run_id"],
+                          recall=ev.outputs["recall"], false_alarms=ev.outputs["false_alarms"],
+                          min_recall=min_recall, max_false_alarms=max_false_alarms, mlflow_uri=mlflow_uri)
+    ro = kserve_rollout(promote_result=rp.output, isvc=serving_isvc, namespace="serving")
+    ro.set_display_name("KServe predictor 갱신").set_caching_options(False)
 
 
 if __name__ == "__main__":
