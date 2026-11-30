@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from .compensation.reconcile import reconcile
 from .compensation.rules import CURRENT, PriceBook, decide
 from .db.models import AuditLog, Claim, Customer, Decision, Incident, OrderAttempt, Price
-from .events import TOPIC_INCIDENTS, EventBus
+from .events import TOPIC_ATTEMPTS, TOPIC_INCIDENTS, EventBus
 
 
 class NotFound(Exception):
@@ -40,6 +40,66 @@ def upsert_attempt(s: Session, row: dict) -> bool:
     cols = {c.key for c in OrderAttempt.__table__.columns}
     s.add(OrderAttempt(**{k: v for k, v in row.items() if k in cols}))
     return True
+
+
+# ---- 모의 주문 (손님 MTS 화면) ----
+# 실제 체결은 없다. 진행 중인 장애가 손님에게 해당하면 데이터 공장과 같은 에러로 실패시킨다.
+def quote(s: Session, symbol: str, at: str | None = None) -> Price:
+    q = select(Price).where(Price.symbol == symbol)
+    if at:
+        q = q.where(Price.ts <= at)
+    p = s.scalar(q.order_by(Price.ts.desc()).limit(1))
+    if p is None:
+        raise NotFound(f"quote/{symbol}")
+    return p
+
+
+def quote_series(s: Session, symbol: str, at: str | None = None, limit: int = 120) -> list[Price]:
+    q = select(Price).where(Price.symbol == symbol)
+    if at:
+        q = q.where(Price.ts <= at)
+    return list(reversed(s.scalars(q.order_by(Price.ts.desc()).limit(limit)).all()))
+
+
+def active_incident_for(s: Session, cust: Customer, at: str, feature: str = "order") -> Incident | None:
+    from .data_factory.ground_truth import AFFECTS
+
+    for inc in s.scalars(select(Incident).where(Incident.start <= at)):
+        if inc.end is not None and at >= inc.end:
+            continue
+        if (feature in AFFECTS.get(inc.feature, [inc.feature])
+                and inc.scope_os in ("all", cust.os) and inc.scope_telecom in ("all", cust.telecom)):
+            return inc
+    return None
+
+
+def place_order(s: Session, bus: EventBus, customer_id: str, data: dict, at: str) -> OrderAttempt:
+    from .data_factory.ground_truth import FEATURES
+
+    cust = _get(s, Customer, customer_id)
+    px = quote(s, data["symbol"], at).close
+    price = px if data["order_type"] == "market" or not data.get("price") else data["price"]
+    inc = active_incident_for(s, cust, at)
+    status, code, inc_id = "filled", None, None
+    if inc is not None:
+        status, code, inc_id = "failed", FEATURES[inc.feature][0], inc.incident_id
+    elif data["side"] == "buy" and cust.buying_power is not None and price * data["qty"] > cust.buying_power:
+        status, code = "failed", "E-BAL-INSUFFICIENT"
+    a = OrderAttempt(attempt_id=f"O-{uuid.uuid4().hex[:12]}", customer_id=customer_id, ts=at,
+                     symbol=data["symbol"], side=data["side"], order_type=data["order_type"],
+                     price=price, qty=data["qty"], status=status, error_code=code, incident_id=inc_id)
+    s.add(a)
+    audit(s, customer_id, "order_placed", a.attempt_id, status=status, incident_id=inc_id)
+    s.commit()
+    bus.publish(TOPIC_ATTEMPTS, a.attempt_id, a.as_dict())  # 워커 적재는 멱등이라 중복 무해
+    return a
+
+
+def error_text(code: str | None) -> str | None:
+    from .data_factory.ground_truth import CUSTOMER_ERRORS, FEATURES
+
+    texts = {c: t for c, t in FEATURES.values()} | dict(CUSTOMER_ERRORS)
+    return texts.get(code) if code else None
 
 
 # ---- 장애 ----

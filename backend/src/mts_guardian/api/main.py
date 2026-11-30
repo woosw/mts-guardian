@@ -6,16 +6,17 @@
 """
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from .. import services as svc
-from ..db.models import AuditLog, Decision, Incident
+from ..db.models import AuditLog, Customer, Decision, Incident, OrderAttempt
 from ..db.session import Database
 from ..events import EventBus, bus_from_env
 
@@ -90,6 +91,56 @@ class IncidentOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class SymbolOut(BaseModel):
+    symbol: str
+    name: str
+    aliases: list[str]
+
+
+class QuoteOut(BaseModel):
+    symbol: str
+    name: str
+    ts: str
+    close: int
+    series: list[int] = Field(description="최근 1분 종가 (오래된 것부터)")
+
+
+class OrderIn(BaseModel):
+    symbol: str = Field(pattern=r"^\d{6}$", examples=["005930"])
+    side: Literal["buy", "sell"]
+    order_type: Literal["limit", "market"] = "market"
+    price: int | None = Field(default=None, gt=0)
+    qty: int = Field(gt=0, le=1_000_000)
+
+
+class OrderOut(BaseModel):
+    attempt_id: str
+    ts: str
+    symbol: str
+    side: str
+    order_type: str
+    price: int
+    qty: int
+    status: Literal["filled", "failed"]
+    error_code: str | None
+    error_text: str | None
+    incident_id: str | None
+
+
+class MeOut(BaseModel):
+    customer_id: str
+    name: str
+    account_masked: str
+    os: str
+    telecom: str
+    app_version: str
+    buying_power: int | None
+
+
+def _order_out(a) -> OrderOut:  # noqa: ANN001
+    return OrderOut(**a.as_dict() | {"error_text": svc.error_text(a.error_code)})
+
+
 # ---- 앱 ----
 def create_app(db: Database | None = None, bus: EventBus | None = None) -> FastAPI:
     app = FastAPI(title="MTS Guardian API", version="0.1.0")
@@ -125,7 +176,42 @@ def create_app(db: Database | None = None, bus: EventBus | None = None) -> FastA
         s.execute(text("select 1"))
         return {"ok": True}
 
+    # 시세 (모의). at: 시연용 시뮬레이션 시각 (ISO8601). 없으면 마지막 값.
+    @app.get("/symbols", response_model=list[SymbolOut])
+    def symbols():
+        from ..data_factory.ground_truth import SYMBOLS
+        return [SymbolOut(symbol=c, name=n, aliases=al) for c, n, al, _ in SYMBOLS]
+
+    @app.get("/quotes/{symbol}", response_model=QuoteOut)
+    def get_quote(symbol: str, at: str | None = None, s: Session = Depends(get_session)):
+        from ..data_factory.ground_truth import SYMBOLS
+        p = svc.quote(s, symbol, at)
+        name = next((n for c, n, _, _ in SYMBOLS if c == symbol), symbol)
+        return QuoteOut(symbol=symbol, name=name, ts=p.ts, close=p.close,
+                        series=[x.close for x in svc.quote_series(s, symbol, at)])
+
     # 손님
+    @app.get("/me", response_model=MeOut)
+    def me(cid: str = Depends(customer), s: Session = Depends(get_session)):
+        c = svc._get(s, Customer, cid)
+        return MeOut(customer_id=c.customer_id, name=c.name,
+                     account_masked=c.account_no[:4] + "**-****" + c.account_no[-2:],
+                     os=c.os, telecom=c.telecom, app_version=c.app_version,
+                     buying_power=c.buying_power)
+
+    @app.post("/me/orders", response_model=OrderOut, status_code=201)
+    def place(body: OrderIn, at: str = Query(description="주문 시각 (시뮬레이션 시계, ISO8601 KST)"),
+              cid: str = Depends(customer), s: Session = Depends(get_session),
+              bus: EventBus = Depends(get_bus)):
+        """모의 주문. 실제 체결 없음. 진행 중인 장애가 손님에게 해당하면 장애 에러로 실패한다."""
+        return _order_out(svc.place_order(s, bus, cid, body.model_dump(), at))
+
+    @app.get("/me/orders", response_model=list[OrderOut])
+    def my_orders(cid: str = Depends(customer), s: Session = Depends(get_session)):
+        rows = s.scalars(select(OrderAttempt).where(OrderAttempt.customer_id == cid)
+                         .order_by(OrderAttempt.ts.desc()).limit(200))
+        return [_order_out(a) for a in rows]
+
     @app.get("/me/decisions", response_model=list[DecisionOut])
     def my_decisions(cid: str = Depends(customer), s: Session = Depends(get_session)):
         return s.scalars(select(Decision).where(Decision.customer_id == cid)
@@ -183,7 +269,10 @@ def create_app(db: Database | None = None, bus: EventBus | None = None) -> FastA
     @app.post("/ops/incidents/{incident_id}/close", response_model=IncidentOut)
     def close(incident_id: str, body: CloseIn, actor: str = Depends(ops),
               s: Session = Depends(get_session), bus: EventBus = Depends(get_bus)):
-        return svc.close_incident(s, bus, actor, incident_id, body.end)
+        inc = svc.close_incident(s, bus, actor, incident_id, body.end)
+        if os.environ.get("INLINE_WORKERS") == "1":  # 개발·시연용: Kafka·워커 없이 바로 보상 제안
+            svc.offer_for_incident(s, bus, incident_id)
+        return inc
 
     @app.get("/ops/decisions", response_model=list[DecisionOut])
     def decisions(incident_id: str | None = None, status: str | None = None,
