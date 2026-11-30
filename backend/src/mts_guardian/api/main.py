@@ -137,6 +137,27 @@ class MeOut(BaseModel):
     buying_power: int | None
 
 
+class AskIn(BaseModel):
+    question: str = Field(min_length=2, max_length=500)
+
+
+class CitationOut(BaseModel):
+    id: str
+    heading: str
+    quote: str
+
+
+class AskOut(BaseModel):
+    status: Literal["answered", "not_found", "refused"]
+    answer: str
+    citations: list[CitationOut]
+    source: str
+    confidence: float
+    retrieved: list[str]
+    problems: list[str]
+    prompt_version: str
+
+
 def _order_out(a) -> OrderOut:  # noqa: ANN001
     return OrderOut(**a.as_dict() | {"error_text": svc.error_text(a.error_code)})
 
@@ -255,6 +276,16 @@ def create_app(db: Database | None = None, bus: EventBus | None = None) -> FastA
         return out | {"status": "submitted", "claim": ClaimOut(
             claim_id=cl.claim_id, category=cl.category, incident_id=cl.incident_id, diffs=cl.diffs,
             decision=DecisionOut.model_validate(d) if d else None).model_dump()}
+
+    # 상담원 도우미 (RAG): 보상기준·약관·상담 매뉴얼·과거 장애 보고서에서 근거 조항을 인용해 답한다
+    @app.post("/counselor/ask", response_model=AskOut)
+    def counselor_ask(body: AskIn, s: Session = Depends(get_session)):
+        from ..rag.answer import ask
+        a = ask(body.question)
+        svc.audit(s, "counselor", "rag_ask", a.status, citations=[c.id for c in a.citations],
+                  source=a.source, confidence=a.confidence)  # 질문 원문은 남기지 않음 (개인정보)
+        s.commit()
+        return a.as_dict()
 
     # 운영
     @app.get("/incidents", response_model=list[IncidentOut])

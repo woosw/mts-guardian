@@ -1,0 +1,48 @@
+# AutoRAG 0.3.27 검색 구성 실험 (검색만. 답변 생성은 우리 answer.py 가 인용 검사와 함께 한다)
+# 설정 형식은 설치된 패키지 소스로 확인 (autorag/vectordb/__init__.py, nodes/hybridretrieval/hybrid_cc.py,
+# nodes/passagereranker/flag_embedding.py, embedding/base.py 의 huggingface_bge_m3)
+vectordb:
+  - name: bge_m3
+    db_type: chroma
+    client_type: persistent
+    embedding_model: huggingface_bge_m3
+    collection_name: bge_m3
+    path: ${AUTORAG_PROJECT}/resources/chroma
+node_lines:
+  - node_line_name: retrieve_node_line
+    nodes:
+      - node_type: lexical_retrieval
+        strategy:
+          metrics: [retrieval_recall, retrieval_mrr, retrieval_ndcg]
+        top_k: 5
+        modules:
+          - module_type: bm25
+            bm25_tokenizer: [ko_kiwi, space]
+      - node_type: semantic_retrieval
+        strategy:
+          metrics: [retrieval_recall, retrieval_mrr, retrieval_ndcg]
+        top_k: 5
+        modules:
+          - module_type: vectordb
+            vectordb: bge_m3
+      - node_type: hybrid_retrieval
+        strategy:
+          metrics: [retrieval_recall, retrieval_mrr, retrieval_ndcg]
+        top_k: 20
+        modules:
+          - module_type: hybrid_rrf
+            weight_range: (4, 80)
+          - module_type: hybrid_cc
+            normalize_method: [mm, tmm, z, dbsf]
+            weight_range: (0.0, 1.0)
+            test_weight_size: 11
+  - node_line_name: rerank_node_line
+    nodes:
+      - node_type: passage_reranker
+        strategy:
+          metrics: [retrieval_recall, retrieval_mrr, retrieval_ndcg]
+        top_k: 5
+        modules:
+          - module_type: pass_reranker
+          - module_type: flag_embedding_reranker
+            model_name: BAAI/bge-reranker-v2-m3
