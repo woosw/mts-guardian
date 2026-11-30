@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --text: #16181d;
+  --muted: #6b7280;
+  --border: #e3e6ea;
+  --accent: #2456d8;
+  --up: #d93025;   /* 국내 관례: 상승 빨강 */
+  --down: #1f62d6; /* 하락 파랑 */
+  --ok: #1a7f37;
+  --warn: #b45309;
+  --danger: #c62828;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1115;
+    --surface: #171a20;
+    --text: #e8eaed;
+    --muted: #9aa0a6;
+    --border: #2a2f37;
+    --accent: #7aa2ff;
+    --up: #ff6b5e;
+    --down: #6ea8ff;
+    --ok: #4cc26d;
+    --warn: #f0a442;
+    --danger: #ff6b6b;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-up: var(--up);
+  --color-down: var(--down);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+}
+
+@layer components {
+  .card { @apply rounded-xl border border-border bg-surface p-4; }
+  .input { @apply rounded-md border border-border bg-surface px-2 py-1 text-text; }
+  .btn { @apply rounded-md bg-accent px-3 py-1.5 font-medium text-white disabled:opacity-50; }
+  .btn-ghost { @apply rounded-md border border-border px-2 py-1 text-text hover:bg-bg; }
+  .tag { @apply inline-block rounded px-1.5 py-0.5 text-xs font-medium; }
+  .th { @apply px-2 py-1.5 text-left font-medium text-muted; }
+  .td { @apply border-t border-border px-2 py-1.5; }
+}
