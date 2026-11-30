@@ -13,7 +13,7 @@ from typing import NamedTuple
 from kfp import client, dsl
 from kfp.dsl import Dataset, Input, Metrics, Model, Output
 
-ML_IMAGE = "localhost:5001/mts-claim-ml:0.1.0"  # ml/claim_anomaly/build.sh
+ML_IMAGE = "localhost:5001/mts-claim-ml:0.1.1"  # ml/claim_anomaly/build.sh
 MLFLOW_URI = "http://mlflow.mlflow.svc.cluster.local:5000"
 MODEL_NAME = "claim-anomaly"
 SPLITS = {  # ml/claim_anomaly/experiment.py 와 같다
