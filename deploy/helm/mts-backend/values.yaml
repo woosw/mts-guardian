@@ -31,7 +31,12 @@ extraEnv: {}
 migration:
   enabled: true                 # helm pre-install/pre-upgrade 훅 + Argo CD PreSync
   backoffLimit: 3
+  resources:
+    requests: { cpu: 50m, memory: 128Mi, ephemeral-storage: 256Mi }
+    limits: { memory: 512Mi, ephemeral-storage: 1Gi }
 
+# kubeadm mts-guardian ns에 ResourceQuota가 있다 (deploy/kubeadm/guardrails.yaml):
+# 요청 cpu 1·메모리 2Gi, 한도 메모리 4Gi·ephemeral 8Gi, pods 20. 레플리카를 늘릴 때 합계를 확인할 것.
 api:
   replicas: 1
   port: 8000
@@ -39,8 +44,8 @@ api:
     type: LoadBalancer          # kubeadm: MetalLB. kind는 NodePort + nodePort 30081
     nodePort: null
   resources:
-    requests: { cpu: 50m, memory: 128Mi }
-    limits: { memory: 512Mi }
+    requests: { cpu: 50m, memory: 128Mi, ephemeral-storage: 256Mi }
+    limits: { memory: 512Mi, ephemeral-storage: 1Gi }
 
 workers:
   attempts:
@@ -48,8 +53,8 @@ workers:
   incidents:
     replicas: 1
   resources:
-    requests: { cpu: 50m, memory: 128Mi }
-    limits: { memory: 512Mi }
+    requests: { cpu: 50m, memory: 128Mi, ephemeral-storage: 256Mi }
+    limits: { memory: 512Mi, ephemeral-storage: 1Gi }
 
 podSecurityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
 containerSecurityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }

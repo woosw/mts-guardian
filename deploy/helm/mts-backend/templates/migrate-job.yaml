@@ -22,5 +22,6 @@ spec:
           image: {{ include "mtsb.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["alembic", "upgrade", "head"]
+          resources: {{- toYaml .Values.migration.resources | nindent 12 }}
           {{- include "mtsb.env" . | nindent 10 }}
 {{- end }}
