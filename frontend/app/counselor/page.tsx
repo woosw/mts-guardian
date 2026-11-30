@@ -75,7 +75,7 @@ export default function CounselorPage() {
 
   return (
     <div className="space-y-4">
-      <SimBar />
+      <SimBar as="counselor" />
       <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
         <section className="card space-y-3 text-sm">
           <h2 className="font-semibold">손님 기록</h2>

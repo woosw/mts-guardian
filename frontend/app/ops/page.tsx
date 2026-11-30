@@ -2,7 +2,7 @@
 // 운영 콘솔: 장애 선언 → 종료(구간 확정) → 보상 워커가 제안 → 현황·감사 기록
 import { useCallback, useEffect, useState } from "react";
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, errMsg, won, type Decision, type Incident } from "@/lib/api";
+import { api, asOps, errMsg, won, type Decision, type Incident } from "@/lib/api";
 import { SimBar, hhmm, useSim } from "@/lib/sim";
 
 type Audit = { at: string; actor: string; action: string; target: string; detail: Record<string, unknown> };
@@ -10,8 +10,7 @@ type Audit = { at: string; actor: string; action: string; target: string; detail
 const FEATURE = { login: "로그인", order: "주문", quote: "시세" } as const;
 
 export default function OpsPage() {
-  const { at, role } = useSim();
-  const asOps = { "x-role": role };
+  const { at } = useSim();
   const [incs, setIncs] = useState<Incident[]>([]);
   const [sel, setSel] = useState<string | null>(null);
   const [decs, setDecs] = useState<Decision[]>([]);
@@ -25,9 +24,8 @@ export default function OpsPage() {
     ]);
     setIncs(i.data ?? []);
     setAudit((a.data as Audit[] | undefined) ?? []);
-    if (a.error) setMsg(`운영 API 거부: ${errMsg(a.error)} (역할을 ops로 고르세요)`);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [role]);
+    if (a.error) setMsg(`운영 API 오류: ${errMsg(a.error)}`);
+  }, []);
 
   useEffect(() => {
     refresh();
@@ -37,8 +35,7 @@ export default function OpsPage() {
     api
       .GET("/ops/decisions", { params: { query: sel ? { incident_id: sel } : {}, header: asOps } })
       .then(({ data }) => setDecs(data ?? []));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sel, audit, role]);
+  }, [sel, audit]);
 
   const active = (i: Incident) => i.start <= at && (i.end == null || at < i.end);
 
@@ -66,7 +63,7 @@ export default function OpsPage() {
 
   return (
     <div className="space-y-4">
-      <SimBar />
+      <SimBar as="ops" />
       {msg && <p className="text-sm text-accent">{msg}</p>}
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <section className="card overflow-x-auto">
@@ -177,8 +174,7 @@ export default function OpsPage() {
 }
 
 function Declare({ onDone }: { onDone: (msg: string) => void }) {
-  const { at, role } = useSim();
-  const asOps = { "x-role": role };
+  const { at } = useSim();
   const [feature, setFeature] = useState<"order" | "login" | "quote">("order");
   const [os, setOs] = useState("all");
   const [tel, setTel] = useState("all");

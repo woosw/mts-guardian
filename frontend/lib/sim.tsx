@@ -8,8 +8,6 @@ type Sim = {
   setAt: (v: string) => void;
   customerId: string;
   setCustomerId: (v: string) => void;
-  role: string; // X-Role 헤더 값 (임시 인증). 운영 API는 "ops"만 통과
-  setRole: (v: string) => void;
 };
 
 const Ctx = createContext<Sim | null>(null);
@@ -26,11 +24,9 @@ function load(key: string, fallback: string) {
 export function SimProvider({ children }: { children: ReactNode }) {
   const [at, setAtState] = useState(DEFAULT_AT);
   const [customerId, setCid] = useState("C000001");
-  const [role, setRoleState] = useState("ops");
   useEffect(() => {
     setAtState(load("sim.at", DEFAULT_AT));
     setCid(load("sim.customer", "C000001"));
-    setRoleState(load("sim.role", "ops"));
   }, []);
   const save = (k: string, v: string) => {
     try {
@@ -44,8 +40,6 @@ export function SimProvider({ children }: { children: ReactNode }) {
         setAt: (v) => (setAtState(v), save("sim.at", v)),
         customerId,
         setCustomerId: (v) => (setCid(v), save("sim.customer", v)),
-        role,
-        setRole: (v) => (setRoleState(v), save("sim.role", v)),
       }}
     >
       {children}
@@ -72,8 +66,9 @@ export function shift(iso: string, minutes: number): string {
   return `${k}+09:00`;
 }
 
-export function SimBar() {
-  const { at, setAt, customerId, setCustomerId, role, setRole } = useSim();
+/** 화면마다 신분이 고정된다: 손님 화면은 X-Customer-Id(고를 손님), 운영 화면은 X-Role: ops */
+export function SimBar({ as }: { as: "customer" | "ops" | "counselor" }) {
+  const { at, setAt, customerId, setCustomerId } = useSim();
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <label className="flex items-center gap-1">
@@ -90,21 +85,18 @@ export function SimBar() {
           {m > 0 ? `+${m}분` : `${m}분`}
         </button>
       ))}
-      <label className="flex items-center gap-1">
-        <span className="text-muted">손님</span>
-        <input
-          className="input w-28"
-          value={customerId}
-          onChange={(e) => setCustomerId(e.target.value.trim())}
-        />
-      </label>
-      <label className="flex items-center gap-1">
-        <span className="text-muted">역할(X-Role)</span>
-        <select className="input" value={role} onChange={(e) => setRole(e.target.value)}>
-          <option value="ops">ops</option>
-          <option value="">(없음)</option>
-        </select>
-      </label>
+      {as !== "ops" ? (
+        <label className="flex items-center gap-1">
+          <span className="text-muted">{as === "customer" ? "손님으로 로그인" : "상담 중인 손님"}</span>
+          <input
+            className="input w-28"
+            value={customerId}
+            onChange={(e) => setCustomerId(e.target.value.trim())}
+          />
+        </label>
+      ) : (
+        <span className="tag bg-accent/15 text-accent">운영자로 로그인</span>
+      )}
     </div>
   );
 }

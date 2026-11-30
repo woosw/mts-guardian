@@ -48,7 +48,7 @@ export default function CustomerPage() {
 
   return (
     <div className="space-y-4">
-      <SimBar />
+      <SimBar as="customer" />
       {error && <p className="text-danger text-sm">{error}</p>}
       <div className="grid gap-4 lg:grid-cols-[380px_1fr]">
         {/* 휴대폰 모양 화면 */}
