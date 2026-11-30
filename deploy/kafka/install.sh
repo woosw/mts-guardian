@@ -4,7 +4,7 @@ set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 STRIMZI_VERSION="${STRIMZI_VERSION:-1.3.1}"
 NS=kafka
-CTX=kind-mts-guardian
+CTX="${CTX:-kind-mts-guardian}"   # kubeadm: KUBECONFIG=~/.kube/mts-kubeadm.conf CTX=kubernetes-admin@kubernetes
 kubectl --context $CTX create namespace "$NS" --dry-run=client -o yaml | kubectl --context $CTX apply -f -
 if ! helm upgrade --install strimzi oci://quay.io/strimzi-helm/strimzi-kafka-operator \
      --version "$STRIMZI_VERSION" -n "$NS" --kube-context $CTX; then

@@ -2,7 +2,7 @@
 # Kafka 송수신 검증: 메시지 3개 생산 -> 처음부터 3개 소비
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
-CTX=kind-mts-guardian
+CTX="${CTX:-kind-mts-guardian}"   # kubeadm: KUBECONFIG=~/.kube/mts-kubeadm.conf CTX=kubernetes-admin@kubernetes
 IMG="${KAFKA_IMAGE:-quay.io/strimzi/kafka:1.3.1-kafka-4.3.2}"
 BOOT=mts-kafka-kafka-bootstrap.kafka.svc:9092
 TOPIC="${TOPIC:-incident-events}"
