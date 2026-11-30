@@ -50,6 +50,32 @@ def add_features(df: pd.DataFrame, base: pd.DataFrame) -> pd.DataFrame:
     return x
 
 
+def binomial_z(x: pd.DataFrame, p_floor: float = 0.01) -> np.ndarray:
+    """설계 3-2 '1차: 시간대 보정 통계 모델'.
+    평소 같은 시각 오류율 p0 로 요청 n 건 중 실패 f 건이 나올 확률이 얼마나 낮은가 (z-점수).
+    요청이 적은 칸은 분모가 작아 z 가 크게 안 나오므로 2~3건짜리 칸의 튐에 강하다."""
+    p0 = np.maximum(x.err_med.to_numpy(), p_floor)
+    n = x.requests.to_numpy()
+    return (x.failures.to_numpy() - n * p0) / np.sqrt(n * p0 * (1 - p0) + 1e-9)
+
+
+def latency_flag(x: pd.DataFrame, thr: float, min_req: int = 5) -> np.ndarray:
+    """응답시간 감지: 평소 같은 시각 p95 대비 log 비율이 thr 를 넘는 칸.
+    서서히 느려지는 장애는 실패보다 지연이 먼저 커지므로 오류 z-점수와 함께 쓴다.
+    요청이 적은 칸은 p95 가 한두 건에 휘둘리므로 min_req 건 이상만 본다."""
+    return ((x.p95_ratio.to_numpy() > thr) & (x.requests.to_numpy() >= min_req)).astype(int)
+
+
+def detect(x: pd.DataFrame, det: dict) -> np.ndarray:
+    """감지기 설정 하나로 칸별 원시 이상 여부 (디바운스 전). KFP·서빙·분석이 같이 쓴다."""
+    if det["type"] == "iforest":
+        return (det["model"].predict(x[FEATURES]) == -1).astype(int)
+    raw = (binomial_z(x) > det["threshold"]).astype(int)
+    if det.get("latency") is not None:
+        raw = raw | latency_flag(x, det["latency"], det.get("min_req", 5))
+    return raw
+
+
 def debounce(df: pd.DataFrame, raw: np.ndarray, k: int) -> np.ndarray:
     """기능×통신사별로 k분 연속 이상일 때부터 경보 (k=1 이면 그대로)."""
     s = pd.Series(raw.astype(int), index=df.index)
@@ -66,8 +92,10 @@ def score(df: pd.DataFrame, pred: np.ndarray, incidents: list[dict]) -> dict:
     """설계 3-3 지표: 장애 단위 재현율, MTTD, 하루 오경보 수, 칸 단위 정밀도·재현율."""
     d = df.assign(pred=pred)
     detected, mttds = 0, []
+    by_kind: dict[str, list[int]] = {}
     for i in incidents:
         hits = d[(d.label == i["incident_id"]) & (d.pred == 1)]
+        by_kind.setdefault(i.get("kind", "outage"), []).append(int(len(hits) > 0))
         if len(hits):
             detected += 1
             first = pd.to_datetime(hits.minute).min()
@@ -84,4 +112,6 @@ def score(df: pd.DataFrame, pred: np.ndarray, incidents: list[dict]) -> dict:
         "false_alarms_per_day": float(fa),
         "row_precision": tp / max(1, int(d.pred.sum())),
         "row_recall": tp / max(1, int(y.sum())),
+        # 유형별 재현율 (outage / partial / slowdown). 쉬운 장애에 가려진 약점을 본다.
+        **{f"recall_{k}": sum(v) / len(v) for k, v in sorted(by_kind.items())},
     }

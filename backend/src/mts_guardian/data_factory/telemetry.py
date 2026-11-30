@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .ground_truth import CLOSE_MIN, OPEN_MIN, SESSION_LEN, TELECOMS, OS_LIST
+from .ground_truth import CLOSE_MIN, OPEN_MIN, SESSION_LEN, TELECOMS, OS_LIST, severity
 
 STAGES = ["dns", "connect", "tls", "http", "timeout"]
 FEATURE_LIST = ["login", "quote", "order"]
@@ -55,6 +55,11 @@ def _load(path: Path, name: str) -> list[dict]:
         return [json.loads(line) for line in f]
 
 
+def _affected(inc: dict) -> list[str]:
+    """실제로 실패하는 기능 (예전 형식 파일은 장애 기능 하나)."""
+    return inc.get("affected_features") or [inc["feature"]]
+
+
 def _minute(ts: str) -> int:
     t = datetime.fromisoformat(ts)
     return t.hour * 60 + t.minute
@@ -79,11 +84,17 @@ class Deriver:
 
     def hit(self, minute: int, feature: str, c: dict) -> dict | None:
         for i in self.incidents:
-            if (i["_s"] <= minute < i["_e"] and i["feature"] == feature
+            if (i["_s"] <= minute < i["_e"] and feature in _affected(i)
                     and i["scope_os"] in ("all", c["os"])
                     and i["scope_telecom"] in ("all", c["telecom"])):
                 return i
         return None
+
+    @staticmethod
+    def sev(inc: dict, minute: int) -> tuple[float, float]:
+        """예전 형식 파일(유형 없음)은 outage 0.85 / 3배."""
+        return severity(inc.get("kind", "outage"), inc.get("fail_prob", 0.85),
+                        inc.get("slow_factor", 3.0), inc["_s"], inc["_e"], minute)
 
     def latency(self, base: float) -> int:
         return int(self.rng.lognormvariate(math.log(base), 0.35))
@@ -99,7 +110,7 @@ class Deriver:
         elif forced == "fail_incident":
             fail_inc = True
         else:
-            fail_inc = inc is not None and rng.random() < 0.85
+            fail_inc = inc is not None and rng.random() < self.sev(inc, minute)[0]
         if fail_inc:
             cause = inc["root_cause"] if inc else "unknown"
             stages, w = CAUSE_STAGES[cause]
@@ -112,7 +123,7 @@ class Deriver:
             return Event(ts.isoformat(), c["customer_id"], feature, c["telecom"], c["os"],
                          c["app_version"], 0, stage, 10000 if stage == "timeout" else
                          self.latency(base * 4), attempt_id)
-        slow = 3 if inc is not None else 1  # 장애 중 성공한 요청도 느리다
+        slow = self.sev(inc, minute)[1] if inc is not None else 1  # 장애 중 성공한 요청도 느리다
         return Event(ts.isoformat(), c["customer_id"], feature, c["telecom"], c["os"],
                      c["app_version"], 1, "ok", self.latency(base * slow), attempt_id)
 
@@ -176,7 +187,7 @@ def aggregate(events: list[Event], incidents: list[dict]) -> list[dict]:
                         fails = [e for e in evs if not e.ok]
                         lat = [e.latency_ms for e in evs]
                         label = next((i["incident_id"] for i in incs
-                                      if i["_s"] <= m < i["_e"] and i["feature"] == f
+                                      if i["_s"] <= m < i["_e"] and f in _affected(i)
                                       and i["scope_os"] in ("all", os_)
                                       and i["scope_telecom"] in ("all", tel)), "")
                         row = {"minute": minute_key, "feature": f, "telecom": tel, "os": os_,

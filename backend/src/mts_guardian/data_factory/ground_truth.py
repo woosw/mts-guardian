@@ -22,7 +22,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"  # 2: 장애 유형(kind)·실패 확률·지연 배수 추가
 KST = timezone(timedelta(hours=9))
 OPEN_MIN, CLOSE_MIN = 9 * 60, 15 * 60 + 30  # 09:00 ~ 15:30
 SESSION_LEN = CLOSE_MIN - OPEN_MIN  # 390분
@@ -45,6 +45,7 @@ FEATURES = {  # 영향 기능 → 장애 에러 코드, 화면 문구
     "order": ("E-ORDER-504", "주문 처리 시간이 초과되었습니다. 주문 내역을 확인해 주세요."),
     "quote": ("E-QUOTE-TIMEOUT", "시세 정보를 불러오지 못했습니다."),
 }
+AFFECTS = {"login": ["login", "order"], "order": ["order"], "quote": ["quote"]}
 CUSTOMER_ERRORS = [  # 손님 원인 실패 (보상 대상 아님)
     ("E-BAL-INSUFFICIENT", "주문 가능 금액이 부족합니다."),
     ("E-PRICE-LIMIT", "주문 가격이 가격 제한폭을 벗어났습니다."),
@@ -66,6 +67,31 @@ class Incident:
     root_cause: str
     secondary_cause: str | None  # 복합 원인일 때만
     note: str
+    # 실제로 실패하는 기능. 로그인이 안 되면 주문도 못 한다. 시세 장애는 주문 자체는 된다.
+    # 주문 실패(정답 사건)와 텔레메트리 라벨이 이 필드 하나를 같이 쓴다.
+    affected_features: list[str] = field(default_factory=list)
+    # 장애 유형: outage(거의 다 실패) / partial(일부만 실패) / slowdown(서서히 느려지다 실패 시작)
+    kind: str = "outage"
+    fail_prob: float = 0.85  # 최대 실패 확률 (slowdown 은 끝 무렵에 이 값에 닿는다)
+    slow_factor: float = 3.0  # 최대 응답 지연 배수 (성공한 요청 기준)
+
+
+# 유형별 (가중치, 실패 확률 범위, 지연 배수 범위)
+KINDS = {
+    "outage": (0.4, (0.85, 0.85), (3.0, 3.0)),
+    "partial": (0.3, (0.10, 0.30), (1.3, 1.8)),
+    "slowdown": (0.3, (0.08, 0.20), (4.0, 8.0)),
+}
+
+
+def severity(kind: str, fail_prob: float, slow_factor: float, s: int, e: int, minute: int
+             ) -> tuple[float, float]:
+    """minute 시점의 (실패 확률, 지연 배수). slowdown 은 시작부터 끝까지 선형으로 커진다.
+    정답 사건과 텔레메트리가 같은 함수를 써서 서로 어긋나지 않는다."""
+    if kind != "slowdown":
+        return fail_prob, slow_factor
+    r = (minute - s + 1) / max(1, e - s)
+    return fail_prob * r, 1 + (slow_factor - 1) * r
 
 
 @dataclass
@@ -156,11 +182,20 @@ def make_incidents(rng: random.Random, d: date, n: int) -> list[Incident]:
             "external_api": "외부 시세·주문 연동 응답 지연",
             "unknown": "원인 특정 불가 (단서 부족)",
         }[cause]
+        kind = "outage" if i == 0 else rng.choices(list(KINDS), [v[0] for v in KINDS.values()])[0]
+        _, (f_lo, f_hi), (s_lo, s_hi) = KINDS[kind]
+        if kind == "slowdown":  # 서서히 나빠지는 장애는 길다
+            dur = max(dur, 25)
+            while any(not (start + dur + 10 < s or start > e + 10) for s, e in used[:-1]):
+                dur -= 1
+            used[-1] = (start, start + dur)
         incidents.append(Incident(
             incident_id=f"INC-{d:%Y%m%d}-{i + 1:02d}",
             start=_ts(d, start), end=_ts(d, start + dur), feature=feature,
             error_code=FEATURES[feature][0], scope_os=scope_os, scope_telecom=scope_telecom,
             root_cause=cause, secondary_cause=secondary, note=note,
+            affected_features=AFFECTS[feature], kind=kind,
+            fail_prob=round(rng.uniform(f_lo, f_hi), 3), slow_factor=round(rng.uniform(s_lo, s_hi), 2),
         ))
     return sorted(incidents, key=lambda x: x.start)
 
@@ -203,10 +238,12 @@ def make_attempts(rng: random.Random, d: date, customers: list[Customer], incide
             order_type = rng.choice(["limit", "limit", "market"])
             price = px if order_type == "market" else px + _tick(px) * rng.randint(-3, 3)
             qty = rng.choice([1, 2, 3, 5, 10, 10, 20, 50, 100])
-            hit = next((inc for s, e, inc in windows if s <= minute < e and _affects(inc, c)), None)
+            hit = next((inc for s, e, inc in windows if s <= minute < e and _affects(inc, c)
+                        and "order" in inc.affected_features), None)
             status, err, txt, inc_id = "filled", None, None, None
-            # 주문 장애는 주문을, 로그인·시세 장애도 주문을 못 하게 만든다 (단순화)
-            if hit is not None and rng.random() < 0.85:
+            p_fail = severity(hit.kind, hit.fail_prob, hit.slow_factor, _minute_of(hit.start),
+                              _minute_of(hit.end), minute)[0] if hit is not None else 0.0
+            if hit is not None and rng.random() < p_fail:
                 status, err, txt, inc_id = "failed", hit.error_code, FEATURES[hit.feature][1], hit.incident_id
             elif rng.random() < 0.04:
                 err, txt = rng.choice(CUSTOMER_ERRORS)
