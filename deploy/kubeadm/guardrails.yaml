@@ -1,0 +1,54 @@
+# kubeadm 네임스페이스 자원 가드레일: LimitRange(컨테이너 기본값·상한) + ResourceQuota(네임스페이스 합계 상한).
+# 목적: 로그·emptyDir가 노드 디스크(76G)를 채워 DiskPressure로 엉뚱한 파드가 쫓겨나는 일을 막고,
+#       한 네임스페이스가 워커 메모리(w1·w2 합 10GB)를 독식하지 못하게 한다.
+# 주의: LimitRange 기본값은 "새로 만들어지는 파드"에만 붙는다. 기존 파드는 재시작해야 적용된다.
+#       Quota에 limits.memory·ephemeral-storage를 걸면 값 없는 파드는 거부되므로, LimitRange 기본값이 함께 있어야 한다.
+#       limits.cpu는 걸지 않는다(대부분 파드가 CPU 한도 없이 운영 → 스로틀링 방지).
+# 적용: KUBECONFIG=~/.kube/mts-kubeadm.conf kubectl apply -f deploy/kubeadm/guardrails.yaml
+apiVersion: v1
+kind: LimitRange
+metadata: { name: default-limits, namespace: mts-guardian }
+spec:
+  limits:
+    - type: Container
+      defaultRequest: { cpu: 50m, memory: 128Mi, ephemeral-storage: 256Mi }
+      default:        { memory: 512Mi, ephemeral-storage: 1Gi }
+      max:            { memory: 2Gi, ephemeral-storage: 4Gi }
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: { name: ns-quota, namespace: mts-guardian }
+spec:
+  hard:
+    pods: "20"
+    requests.cpu: "1"
+    requests.memory: 2Gi
+    limits.memory: 4Gi
+    requests.ephemeral-storage: 4Gi
+    limits.ephemeral-storage: 8Gi
+    persistentvolumeclaims: "5"
+    requests.storage: 20Gi
+---
+apiVersion: v1
+kind: LimitRange
+metadata: { name: default-limits, namespace: kafka }
+spec:
+  limits:
+    - type: Container
+      defaultRequest: { cpu: 50m, memory: 256Mi, ephemeral-storage: 256Mi }
+      default:        { memory: 512Mi, ephemeral-storage: 1Gi }   # Kafka 데이터는 PVC, 컨테이너 디스크는 로그·임시만
+      max:            { memory: 2Gi, ephemeral-storage: 4Gi }
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: { name: ns-quota, namespace: kafka }
+spec:
+  hard:
+    pods: "15"
+    requests.cpu: "2"
+    requests.memory: 4Gi          # 현재 약 2.5Gi. 브로커 롤링 재시작·exporter 추가 여유
+    limits.memory: 8Gi
+    requests.ephemeral-storage: 4Gi
+    limits.ephemeral-storage: 10Gi
+    persistentvolumeclaims: "6"
+    requests.storage: 40Gi
