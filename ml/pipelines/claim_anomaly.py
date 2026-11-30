@@ -13,6 +13,11 @@ from typing import NamedTuple
 from kfp import client, dsl
 from kfp.dsl import Dataset, Input, Metrics, Model, Output
 
+try:
+    from ops import kserve_rollout
+except ImportError:
+    from ml.pipelines.ops import kserve_rollout
+
 ML_IMAGE = "localhost:5001/mts-claim-ml:0.1.1"  # ml/claim_anomaly/build.sh
 MLFLOW_URI = "http://mlflow.mlflow.svc.cluster.local:5000"
 MODEL_NAME = "claim-anomaly"
@@ -128,7 +133,7 @@ def register_promote(model: Input[Model], run_id: str, pr_auc: float, baseline_p
 @dsl.pipeline(name="mts-claim-anomaly",
               description="청구 이상 점수: 날짜 분할 학습/검증/시험, 기준선 비교, 검토 우선순위용")
 def claim_anomaly_pipeline(customers: int = 5000, incidents: int = 4, min_pr_auc: float = 0.7,
-                           mlflow_uri: str = MLFLOW_URI):
+                           mlflow_uri: str = MLFLOW_URI, serving_isvc: str = "claim-anomaly"):
     s = {}
     for role, spec in SPLITS.items():
         t = make_split(spec=spec, customers=customers, incidents=incidents)
@@ -137,9 +142,12 @@ def claim_anomaly_pipeline(customers: int = 5000, incidents: int = 4, min_pr_auc
     tr = train_select(train=s["train"], val=s["val"], mlflow_uri=mlflow_uri)
     ev = evaluate(test=s["test"], model=tr.outputs["model"], mlflow_uri=mlflow_uri,
                   run_id=tr.outputs["run_id"])
-    register_promote(model=tr.outputs["model"], run_id=tr.outputs["run_id"],
-                     pr_auc=ev.outputs["pr_auc"], baseline_pr_auc=ev.outputs["baseline_pr_auc"],
-                     min_pr_auc=min_pr_auc, mlflow_uri=mlflow_uri)
+    rp = register_promote(model=tr.outputs["model"], run_id=tr.outputs["run_id"],
+                          pr_auc=ev.outputs["pr_auc"], baseline_pr_auc=ev.outputs["baseline_pr_auc"],
+                          min_pr_auc=min_pr_auc, mlflow_uri=mlflow_uri)
+    # production 으로 승격됐을 때만 predictor 가 새 별칭을 읽도록 갱신 (예전 손 재시작 대체)
+    ro = kserve_rollout(promote_result=rp.output, isvc=serving_isvc, namespace="serving")
+    ro.set_display_name("KServe predictor 갱신").set_caching_options(False)
 
 
 if __name__ == "__main__":

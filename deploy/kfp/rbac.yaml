@@ -1,0 +1,30 @@
+# KFP 파이프라인 파드(kubeflow/pipeline-runner)가 연결 단계에서 쓰는 최소 권한 (ml/pipelines/ops.py)
+# - katib_best: kubeflow 의 Katib Experiment 읽기
+# - kserve_rollout: serving 의 InferenceService 읽기·어노테이션 패치
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: pipeline-katib-reader, namespace: kubeflow }
+rules:
+  - apiGroups: [kubeflow.org]
+    resources: [experiments]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: pipeline-katib-reader, namespace: kubeflow }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: pipeline-katib-reader }
+subjects: [{ kind: ServiceAccount, name: pipeline-runner, namespace: kubeflow }]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: pipeline-isvc-rollout, namespace: serving }
+rules:
+  - apiGroups: [serving.kserve.io]
+    resources: [inferenceservices]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: pipeline-isvc-rollout, namespace: serving }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: pipeline-isvc-rollout }
+subjects: [{ kind: ServiceAccount, name: pipeline-runner, namespace: kubeflow }]
