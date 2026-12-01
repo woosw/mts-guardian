@@ -13,6 +13,10 @@ data:
   {{- with .Values.llm.gatewayUrl }}
   LLM_GATEWAY_URL: {{ . | quote }}
   {{- end }}
+  {{- with .Values.reviewScore.url }}
+  REVIEW_SCORE_URL: {{ . | quote }}
+  REVIEW_SCORE_TIMEOUT: {{ $.Values.reviewScore.timeout | quote }}
+  {{- end }}
   {{- range $k, $v := .Values.extraEnv }}
   {{ $k }}: {{ $v | quote }}
   {{- end }}

@@ -26,6 +26,11 @@ llm:
     name: ""                    # 예: llm-app-key (llm ns의 llm-app-key를 복사해 둔다)
     key: key
 
+# 청구 이상 점수 (KServe claim-anomaly). 비우면 점수 없이 동작(review_score NULL)
+reviewScore:
+  url: ""                       # 예: http://claim-anomaly-predictor.serving.svc.cluster.local/v1/models/claim-anomaly:predict
+  timeout: "0.5"                # 초
+
 extraEnv: {}
 
 migration:
