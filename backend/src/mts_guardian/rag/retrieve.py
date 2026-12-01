@@ -114,6 +114,33 @@ class STEmbedder:
         return _norm(np.asarray(self.m.encode(texts, batch_size=16, normalize_embeddings=True)))
 
 
+class ONNXEmbedder:
+    """onnxruntime 으로 도는 bge-m3 (ml/quantize/bge_m3.py 가 만든 폴더: model.onnx + 토크나이저).
+
+    bge-m3 dense 임베딩 = 마지막 은닉층의 [CLS] 벡터를 정규화. fp32 / int8(동적 양자화) 둘 다 같은 코드.
+    """
+
+    def __init__(self, folder: str, threads: int = 0):
+        import onnxruntime as ort
+        from transformers import AutoTokenizer
+        self.name = f"onnx:{folder}"
+        self.tok = AutoTokenizer.from_pretrained(folder)
+        so = ort.SessionOptions()
+        if threads:
+            so.intra_op_num_threads = threads
+        self.sess = ort.InferenceSession(f"{folder}/model.onnx", so, providers=["CPUExecutionProvider"])
+        self.inputs = {i.name for i in self.sess.get_inputs()}
+
+    def __call__(self, texts: list[str], batch_size: int = 16) -> np.ndarray:
+        out = []
+        for i in range(0, len(texts), batch_size):
+            enc = self.tok(texts[i:i + batch_size], padding=True, truncation=True, max_length=512,
+                           return_tensors="np")
+            feed = {k: v.astype(np.int64) for k, v in enc.items() if k in self.inputs}
+            out.append(self.sess.run(None, feed)[0][:, 0])  # [CLS]
+        return _norm(np.concatenate(out).astype(np.float32))
+
+
 class HTTPEmbedder:
     """OpenAI 호환 /v1/embeddings (LiteLLM 게이트웨이 별칭 `embed` → KServe bge-m3)."""
 
@@ -141,6 +168,8 @@ def get_embedder(spec: str):
         return HashEmbedder()
     if spec.startswith("st:"):
         return STEmbedder(spec[3:])
+    if spec.startswith("onnx:"):
+        return ONNXEmbedder(spec[5:])
     if spec.startswith("http"):
         return HTTPEmbedder(model=spec.split(":", 1)[1] if ":" in spec else "embed")
     raise ValueError(spec)
