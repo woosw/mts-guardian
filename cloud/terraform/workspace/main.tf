@@ -16,7 +16,23 @@ terraform {
 provider "databricks" {}
 
 variable "catalog" {
-  description = "UC 카탈로그 (워크스페이스 기본 카탈로그 이름)"
+  description = "새로 만들 UC 카탈로그 (관리 저장소 = UC 버킷)"
+  type        = string
+  default     = "mts"
+}
+
+variable "uc_role_arn" {
+  description = "main 출력 uc_storage.role_arn"
+  type        = string
+}
+
+variable "uc_bucket" {
+  description = "main 출력 uc_storage.uc_bucket"
+  type        = string
+}
+
+variable "data_bucket" {
+  description = "main 출력 uc_storage.data_bucket (validated/ 를 읽기 전용으로 연결)"
   type        = string
 }
 
@@ -55,14 +71,48 @@ locals {
   model  = "${var.catalog}.${local.schema}.claim_anomaly"
 }
 
+# S3 연결: IAM 역할 → storage credential → external location
+resource "databricks_storage_credential" "uc" {
+  name = "mts-uc-access"
+  aws_iam_role {
+    role_arn = var.uc_role_arn
+  }
+  comment = "main 스택 IAM 역할 (UC 버킷 RW, 데이터 버킷 validated/ RO)"
+}
+
+resource "databricks_external_location" "uc" {
+  name            = "mts-uc"
+  url             = "s3://${var.uc_bucket}/"
+  credential_name = databricks_storage_credential.uc.name
+  comment         = "카탈로그 관리 저장소"
+}
+
+resource "databricks_external_location" "validated" {
+  name            = "mts-validated-claims"
+  url             = "s3://${var.data_bucket}/validated/"
+  credential_name = databricks_storage_credential.uc.name
+  read_only       = true
+  comment         = "claims-ingest Lambda 가 검증한 청구 jsonl"
+}
+
+# 카탈로그: 테이블·볼륨·모델 파일·추론 테이블이 UC 버킷에 저장된다
+resource "databricks_catalog" "mts" {
+  name           = var.catalog
+  storage_root   = "s3://${var.uc_bucket}/catalog"
+  comment        = "MTS Guardian (Terraform 관리)"
+  force_destroy  = true
+  isolation_mode = "OPEN"
+  depends_on     = [databricks_external_location.uc]
+}
+
 resource "databricks_schema" "mts" {
-  catalog_name = var.catalog
+  catalog_name = databricks_catalog.mts.name
   name         = local.schema
   comment      = "MTS Guardian 합성 데이터·모델 (Terraform 관리)"
 }
 
 resource "databricks_volume" "raw" {
-  catalog_name = var.catalog
+  catalog_name = databricks_catalog.mts.name
   schema_name  = databricks_schema.mts.name
   name         = "raw"
   volume_type  = "MANAGED"

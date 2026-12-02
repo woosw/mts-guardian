@@ -43,6 +43,15 @@ kind 클러스터 구성을 AWS 로 옮긴다. 모든 클라우드 자원은 Ter
 - 운영 기준 확장(설계만): Network Firewall 검사 VPC, 공유 인터페이스 엔드포인트 + Route 53 Resolver, 스포크 격리용 TGW 라우트 테이블, 다중 계정(Organizations·RAM).
 - S3 게이트웨이 엔드포인트(무료)로 이미지 레이어·데이터가 NAT·TGW 를 거치지 않는다.
 
+### Databricks 가 쓰는 S3
+| 버킷 | 용도 | 연결 |
+|---|---|---|
+| `…-dbx-root-<계정>` | 워크스페이스 루트 (시스템 파일·Job 로그) | `databricks_mws_storage_configurations` |
+| `…-uc-<계정>` | 카탈로그 `mts` 관리 저장소: 테이블·볼륨·**모델 파일**·추론 테이블 | IAM 역할 `…-uc-access` → storage credential → external location → `databricks_catalog.storage_root` |
+| `…-data-<계정>` `validated/` | claims-ingest 가 검증한 청구 (읽기 전용) | 같은 역할, external location `read_only` |
+
+다이어그램: [docs/network.drawio](docs/network.drawio) (AWS 아이콘, hub-spoke·단독 2페이지)
+
 ## 3. 이름 규칙
 `{프로젝트}-{환경}-{구성요소}` = `mts-guardian-demo-eks`, `mts-guardian-demo-cost-guard` …
 버킷은 계정 ID 접미사, SSM 은 `/mts-guardian/demo/<이름>`, UC 는 밑줄(`mts_guardian.claim_anomaly`).

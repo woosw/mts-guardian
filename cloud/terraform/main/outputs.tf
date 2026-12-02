@@ -34,6 +34,16 @@ output "databricks_workspace_url" {
   value = var.enable_databricks_workspace ? databricks_mws_workspaces.this[0].workspace_url : null
 }
 
+# workspace 스택 입력값 (storage credential·external location·catalog)
+output "uc_storage" {
+  value = var.enable_databricks_workspace ? {
+    role_arn    = aws_iam_role.uc[0].arn
+    uc_bucket   = aws_s3_bucket.uc[0].bucket
+    data_bucket = aws_s3_bucket.data.bucket
+    root_bucket = aws_s3_bucket.dbx_root[0].bucket
+  } : null
+}
+
 output "promotion_hook_url" {
   value = var.enable_promotion_hook ? aws_lambda_function_url.promotion[0].function_url : null
 }
