@@ -35,7 +35,7 @@ resource "aws_eks_cluster" "main" {
   }
 
   vpc_config {
-    subnet_ids              = aws_subnet.eks[*].id
+    subnet_ids              = module.spoke.eks_subnet_ids
     endpoint_private_access = true
     endpoint_public_access  = true # kubectl 접근용. 허용 대역은 변수로 좁힌다
     public_access_cidrs     = var.eks_public_access_cidrs
@@ -76,7 +76,7 @@ resource "aws_eks_node_group" "default" {
   cluster_name    = aws_eks_cluster.main[0].name
   node_group_name = "default"
   node_role_arn   = aws_iam_role.eks_node[0].arn
-  subnet_ids      = aws_subnet.eks[*].id
+  subnet_ids      = module.spoke.eks_subnet_ids
   capacity_type   = var.eks_spot ? "SPOT" : "ON_DEMAND"
   instance_types  = var.eks_instance_types
   disk_size       = 30
@@ -90,7 +90,7 @@ resource "aws_eks_node_group" "default" {
   # 비용 안전장치가 desired 를 0 으로 바꿔도 다음 apply 가 되돌리지 않게
   lifecycle { ignore_changes = [scaling_config[0].desired_size] }
 
-  depends_on = [aws_iam_role_policy_attachment.eks_node, aws_route.private_nat]
+  depends_on = [aws_iam_role_policy_attachment.eks_node, module.spoke, module.hub]
 }
 
 # 애드온: 파드 IP(접두사 위임), DNS, Pod Identity, EBS(Kafka·Prometheus PVC)

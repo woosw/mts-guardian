@@ -1,13 +1,17 @@
 output "vpc_id" {
-  value = aws_vpc.main.id
+  value = module.spoke.vpc_id
 }
 
 output "subnets" {
-  value = {
-    public = aws_subnet.public[*].cidr_block
-    eks    = aws_subnet.eks[*].cidr_block
-    dbx    = aws_subnet.dbx[*].cidr_block
-  }
+  value = module.spoke.subnet_cidrs
+}
+
+output "hub" {
+  value = var.enable_hub ? {
+    tgw_id        = module.hub[0].tgw_id
+    egress_vpc_id = module.hub[0].egress_vpc_id
+    nat_public_ip = module.hub[0].nat_public_ip
+  } : null
 }
 
 output "data_bucket" {

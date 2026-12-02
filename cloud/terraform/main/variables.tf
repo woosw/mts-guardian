@@ -37,6 +37,17 @@ variable "vpc_cidr" {
   default = "10.20.0.0/16" # kind(10.96)·Docker(172.17~) 와 겹치지 않게
 }
 
+variable "enable_hub" {
+  description = "hub-spoke: Transit Gateway + Egress VPC(중앙 NAT). 켜면 시간당 약 0.2달러 (TGW 연결 2개 + NAT)"
+  type        = bool
+  default     = false
+}
+
+variable "hub_cidr" {
+  type    = string
+  default = "10.0.0.0/16"
+}
+
 # ---- EKS (시연 때만) ----
 variable "enable_eks" {
   description = "EKS 클러스터·노드·NAT. 켜면 시간당 약 0.25달러"

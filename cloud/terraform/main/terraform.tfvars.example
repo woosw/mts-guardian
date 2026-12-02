@@ -3,6 +3,9 @@ alert_email      = "you@example.com"
 budget_limit_usd = 20
 github_repo      = "" # 예: "owner/mts-guardian"
 
+# hub-spoke 시연 때만 true (TGW + 중앙 NAT)
+enable_hub = false
+
 # EKS: 시연 때만 true → 끝나면 false 로 apply
 enable_eks              = false
 eks_admin_principal_arn = "" # arn:aws:iam::<계정>:role/aws-reserved/sso.amazonaws.com/.../AWSReservedSSO_AdministratorAccess_xxx

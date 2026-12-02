@@ -80,7 +80,7 @@ resource "aws_security_group" "dbx" {
   count       = local.dbx
   name        = "${local.prefix}-dbx"
   description = "Databricks classic compute"
-  vpc_id      = aws_vpc.main.id
+  vpc_id      = module.spoke.vpc_id
 
   ingress {
     description = "intra-cluster"
@@ -104,8 +104,8 @@ resource "databricks_mws_networks" "this" {
   provider           = databricks.mws
   account_id         = var.databricks_account_id
   network_name       = "${local.prefix}-network"
-  vpc_id             = aws_vpc.main.id
-  subnet_ids         = aws_subnet.dbx[*].id
+  vpc_id             = module.spoke.vpc_id
+  subnet_ids         = module.spoke.dbx_subnet_ids
   security_group_ids = [aws_security_group.dbx[0].id]
 }
 
@@ -121,5 +121,5 @@ resource "databricks_mws_workspaces" "this" {
   network_id               = databricks_mws_networks.this[0].network_id
 
   # 교차 계정 역할 정책이 전파되기 전에 만들면 실패할 수 있다 → 실패 시 apply 재실행
-  depends_on = [aws_iam_role_policy.dbx_cross, aws_s3_bucket_policy.dbx_root, aws_route.private_nat]
+  depends_on = [aws_iam_role_policy.dbx_cross, aws_s3_bucket_policy.dbx_root, module.spoke, module.hub]
 }

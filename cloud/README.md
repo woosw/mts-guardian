@@ -34,9 +34,14 @@ kind 클러스터 구성을 AWS 로 옮긴다. 모든 클라우드 자원은 Ter
 | eks | 10.20.64.0/19 | 10.20.96.0/19 | 노드·파드 (VPC CNI, 접두사 위임) |
 | dbx | 10.20.32.0/22 | 10.20.36.0/22 | Databricks 클래식 컴퓨트 (요구 /17~/26) |
 
-- NAT 1개(영역 a)를 EKS·Databricks 가 같이 쓴다. `enable_eks` 나 `enable_databricks_workspace` 가 켜질 때만 생긴다.
-- S3 게이트웨이 엔드포인트(무료)로 이미지 레이어·데이터가 NAT 를 거치지 않는다.
-- 남은 대역(10.20.0.0/19 일부, 10.20.128.0/17)은 확장용. 프라이빗 구성(인터페이스 엔드포인트·PrivateLink)은 비용 때문에 설계만.
+| tgw | 10.20.255.0/28 | 10.20.255.16/28 | Transit Gateway 연결 전용 |
+
+- 모듈: `modules/spoke-vpc`(위 서브넷), `modules/hub`(TGW + Egress VPC `10.0.0.0/16`).
+- **단독 모드** (`enable_hub=false`, 기본): 스포크 자체 NAT 1개. `enable_eks`·`enable_databricks_workspace` 가 켜질 때만 생긴다.
+- **hub-spoke 모드** (`enable_hub=true`): 스포크 NAT 없음, 기본 경로 → TGW → 허브 Egress VPC NAT. 스포크를 늘릴 땐 `module "spoke"` 를 하나 더(예: prod `10.21.0.0/16`) 붙이고 `spoke_cidrs` 에 추가.
+  비용: TGW 연결 2개(시간당 약 0.07달러씩) + NAT → 시간당 약 0.2달러. 시연 때만.
+- 운영 기준 확장(설계만): Network Firewall 검사 VPC, 공유 인터페이스 엔드포인트 + Route 53 Resolver, 스포크 격리용 TGW 라우트 테이블, 다중 계정(Organizations·RAM).
+- S3 게이트웨이 엔드포인트(무료)로 이미지 레이어·데이터가 NAT·TGW 를 거치지 않는다.
 
 ## 3. 이름 규칙
 `{프로젝트}-{환경}-{구성요소}` = `mts-guardian-demo-eks`, `mts-guardian-demo-cost-guard` …
