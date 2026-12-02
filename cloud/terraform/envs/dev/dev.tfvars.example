@@ -1,0 +1,25 @@
+# envs/dev/dev.tfvars 로 복사 (커밋 금지). 모든 컴포넌트가 같은 파일을 쓴다:
+#   cd envs/dev/<컴포넌트> && terraform plan -var-file=../dev.tfvars
+# (컴포넌트가 선언하지 않은 변수는 경고만 나고 무시된다)
+
+state_bucket = "mts-guardian-tfstate-<계정ID>"
+alert_email  = "you@example.com"
+github_repo  = "" # owner/name
+
+# 20-network: EKS·Databricks 켜기 전에 출구를 연다
+enable_nat = false
+enable_hub = false
+
+# 30-platform
+enable_eks               = false
+eks_admin_principal_arns = [] # Identity Center 관리자 역할 ARN
+eks_public_access_cidrs  = ["0.0.0.0/0"] # 내 IP/32
+enable_databricks        = false
+databricks_account_id    = "00000000-0000-0000-0000-000000000000"
+
+# 40-ops
+canary_percent = 0
+
+# 50-databricks
+training_repo_path = "/Workspace/Users/<me>/mts-guardian"
+enable_serving     = false
