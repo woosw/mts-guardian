@@ -43,11 +43,11 @@ data "aws_iam_policy_document" "gha" {
   statement {
     actions = ["ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart",
     "ecr:CompleteLayerUpload", "ecr:PutImage", "ecr:BatchGetImage"]
-    resources = [aws_ecr_repository.api.arn]
+    resources = [for r in aws_ecr_repository.app : r.arn]
   }
-  statement {
-    actions   = ["lambda:UpdateFunctionCode", "lambda:GetFunction"]
-    resources = ["arn:aws:lambda:${var.region}:${data.aws_caller_identity.me.account_id}:function:${local.prefix}-api"]
+  statement { # 배포 단계에서 kubeconfig 를 받기 위해 (클러스터 안 권한은 액세스 엔트리로 따로)
+    actions   = ["eks:DescribeCluster"]
+    resources = ["arn:aws:eks:${var.region}:${local.account_id}:cluster/${local.prefix}-eks"]
   }
 }
 

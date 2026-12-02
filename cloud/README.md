@@ -1,62 +1,88 @@
-# MTS Guardian 클라우드판: AWS + Databricks + Terraform
+# MTS Guardian 클라우드판: Databricks on AWS + EKS + Lambda (Terraform)
 
-목표: kind 클러스터 구성을 **AWS + Databricks**로 옮기고, 모든 클라우드 자원을 **Terraform**으로 만든다.
-제약: 계정 없음 → 새로 만든다. 비용 **거의 0** (AWS 무료 플랜 크레딧, Databricks Free Edition 범위).
+kind 클러스터 구성을 AWS 로 옮긴다. 모든 클라우드 자원은 Terraform 으로 만든다.
+예산: 월 2~3만 원. 상시 켜 두는 것은 거의 0, **EKS·NAT·Databricks 클러스터는 시연 때만** 켠다.
 
-## 1. 대응표 (kind → 클라우드)
+## 1. 역할 분담
 
-| 역할 | kind (지금) | 클라우드 | 비용 메모 |
+| 영역 | 담당 | kind 에서 대체되는 것 |
+|---|---|---|
+| 학습 파이프라인 | **Databricks Jobs** (분할 → 학습·선택 → 평가·등록) | KFP |
+| 하이퍼파라미터 탐색 | Job 안 Optuna | Katib |
+| 실험·레지스트리 | Databricks MLflow + **Unity Catalog** (`champion`/`challenger`) | MLflow 서버 |
+| 재학습 스케줄 | Job 스케줄 | Airflow |
+| **추론 서빙** | **Databricks Model Serving** (0까지 축소, 추론 테이블) | KServe |
+| 백엔드·프런트엔드 | **EKS** (ALB 1개: `/` 프런트, `/api` 백엔드) | kind 파드 |
+| Kafka·모니터링 | EKS 위 Strimzi·kube-prometheus-stack (기존 Helm) | 그대로 |
+| 운영 자동화 | **Lambda 3종** (아래) | `ops.kserve_rollout` 등 |
+| 비밀값 | SSM Parameter Store → Pod Identity | Sealed Secrets |
+| 이미지 | ECR `mts-guardian/{backend,frontend}` | localhost:5001 |
+| CI/CD | GitHub Actions OIDC | 그대로 |
+
+### Lambda 3종 (VPC 밖, Python 3.12, 표준 라이브러리 + boto3만)
+| 함수 | 트리거 | 하는 일 |
+|---|---|---|
+| `cost-guard` | EventBridge 매일 23:00 KST · 예산 100% 예측 SNS | EKS 노드 그룹 0대, Databricks 클러스터 종료 |
+| `promotion-hook` | 학습 Job 성공 웹훅 → **Function URL** (Basic 인증, 비밀은 SSM) | UC `champion` 버전을 서빙 엔드포인트에 반영 (`canary_percent` 로 카나리) |
+| `claims-ingest` | S3 `inbox/*.jsonl` → **SQS**(+DLQ, 5회) | 청구 행 검증 → `validated/` · `quarantine/`, DLQ 쌓이면 메일 |
+
+## 2. 네트워크 (`10.20.0.0/16`, 영역 a·c)
+
+| 서브넷 | a | c | 용도 |
 |---|---|---|---|
-| 학습 파이프라인 | KFP 2.18 | **Databricks Lakeflow Jobs** (서버리스) | Free Edition 포함 |
-| 하이퍼파라미터 탐색 | Katib | Databricks Job 안에서 Optuna/작은 그리드 | 포함 |
-| 데이터 배치·스케줄 | Airflow | Databricks Job 스케줄 (cron) | 포함 |
-| 실험·모델 관리 | MLflow 3.18 (직접 설치) | **Databricks 관리형 MLflow + Unity Catalog 모델** (`workspace.mts_guardian.claim_anomaly`, alias `champion`/`challenger`) | 포함 |
-| 모델 서빙 | KServe RawDeployment | **1안** Databricks Model Serving(0까지 축소) / **2안** AWS Lambda 컨테이너가 모델 파일을 읽어 점수 계산 | 1안은 Free Edition 허용 범위 확인 필요, 2안은 Lambda 무료 한도 안 |
-| 데이터 저장 | PVC, Postgres | Databricks UC 볼륨·Delta 테이블 (학습), S3 (원본·산출물) | S3 5GB 무료 |
-| 백엔드 API | FastAPI 파드 | **Lambda 컨테이너 + Function URL** | 월 100만 요청 무료 |
-| 메시지 큐 | Kafka (Strimzi) | **SQS** (토픽마다 큐 + DLQ) | 월 100만 요청 무료. MSK는 시간당 과금이라 제외 |
-| 소비자 워커 | Kafka 소비자 파드 | SQS 트리거 Lambda | 무료 한도 안 |
-| DB | Postgres 17 | 기본: 끔(`enable_rds=false`). 켜면 RDS PostgreSQL `db.t4g.micro` | 크레딧 소모 → 시연 때만 |
-| 이미지 저장소 | localhost:5001 | ECR (수명 정책: 최근 3개만) | 500MB 무료 |
-| 비밀값 | Sealed Secrets | SSM Parameter Store `SecureString` (Standard) | 무료 (Secrets Manager는 유료라 제외) |
-| 모니터링 | Prometheus·Grafana | CloudWatch Logs·Metrics·알람 (보존 7일) + Databricks 추론 테이블 | 무료 한도 안 |
-| LLM 추적 | Langfuse | Databricks MLflow Tracing | 포함 |
-| 프런트엔드 | Next.js 파드 | S3 정적 사이트 + CloudFront (선택, 기본 끔) | 무료 한도 안 |
-| CI/CD | GHA + ArgoCD | GHA + **OIDC 역할**(장기 키 없음) → `terraform plan/apply`, ECR 푸시, Databricks 번들 배포 | 무료 |
-| 비용 안전장치 | – | **AWS Budgets** 월 1달러 경보(80%·100%) | 예산 2개까지 무료 |
+| public | 10.20.200.0/24 | 10.20.201.0/24 | ALB, NAT |
+| eks | 10.20.64.0/19 | 10.20.96.0/19 | 노드·파드 (VPC CNI, 접두사 위임) |
+| dbx | 10.20.32.0/22 | 10.20.36.0/22 | Databricks 클래식 컴퓨트 (요구 /17~/26) |
 
-**쓰지 않는 것(비용 때문에):** EKS(시간당 과금), MSK, NAT 게이트웨이, Secrets Manager, 상시 켜진 RDS·서빙 엔드포인트.
-→ 포트폴리오 글에서는 "kind/kubeadm에서 KFP·KServe·Kafka로 직접 운영한 버전"과 "관리형으로 옮긴 버전"을 나란히 비교한다.
+- NAT 1개(영역 a)를 EKS·Databricks 가 같이 쓴다. `enable_eks` 나 `enable_databricks_workspace` 가 켜질 때만 생긴다.
+- S3 게이트웨이 엔드포인트(무료)로 이미지 레이어·데이터가 NAT 를 거치지 않는다.
+- 남은 대역(10.20.0.0/19 일부, 10.20.128.0/17)은 확장용. 프라이빗 구성(인터페이스 엔드포인트·PrivateLink)은 비용 때문에 설계만.
 
-## 2. Terraform 구조 (`cloud/terraform/`)
+## 3. 이름 규칙
+`{프로젝트}-{환경}-{구성요소}` = `mts-guardian-demo-eks`, `mts-guardian-demo-cost-guard` …
+버킷은 계정 ID 접미사, SSM 은 `/mts-guardian/demo/<이름>`, UC 는 밑줄(`mts_guardian.claim_anomaly`).
+공통 태그 `Project`·`Env`·`ManagedBy`·`Owner` (provider `default_tags`).
+
+## 4. Terraform 구조
 
 ```
-bootstrap/        # 상태 저장 S3 버킷 (처음 한 번, 로컬 상태로 apply)
-main/             # 실제 자원. 백엔드 = bootstrap 버킷 (use_lockfile, DynamoDB 불필요)
-  versions.tf providers.tf variables.tf outputs.tf
-  budget.tf       # 월 예산 경보
-  storage.tf      # S3 데이터 버킷, ECR, SQS(+DLQ), SSM 비밀값 자리
-  compute.tf      # Lambda API·SQS 워커, IAM 최소 권한, 로그 7일, (선택) RDS
-  github_oidc.tf  # GHA OIDC 역할 (plan + 이미지 배포)
-  databricks.tf   # UC 스키마·볼륨, 학습 Job, (선택) 서빙 엔드포인트
-  terraform.tfvars.example
+cloud/
+  lambda/{cost_guard,promotion_hook,claims_ingest}/handler.py
+  terraform/
+    bootstrap/   상태 버킷 (처음 한 번, 로컬 상태)
+    main/        AWS 자원 + Databricks 워크스페이스(계정 API)
+      network.tf eks.tf storage.tf databricks_workspace.tf lambda_ops.tf budget.tf github_oidc.tf
+    workspace/   워크스페이스 안: UC 스키마·볼륨, 학습 Job, 서빙, 웹훅 목적지
+    validate.sh  계정 없이 fmt·validate + Lambda 문법 검사 (컨테이너)
 ```
-- 비용이 드는 자원은 전부 `enable_*` 변수로 기본 꺼 둠: `enable_rds`, `enable_model_serving`, `enable_lambda`(이미지 푸시 전엔 만들 수 없음).
-- Databricks Free Edition은 **계정 API가 없어서 워크스페이스 자체는 Terraform으로 못 만든다.** 워크스페이스는 웹에서 가입해 만들고, 그 안의 자원(스키마·볼륨·Job·서빙)만 Terraform으로 만든다 (워크스페이스 URL + 개인 토큰).
 
-## 3. 진행 순서
+토글 (기본값):
+| 변수 | 기본 | 켜면 |
+|---|---|---|
+| `enable_eks` | false | EKS + 노드 2대(스팟 t3.medium) + NAT |
+| `enable_databricks_workspace` | false | 교차 계정 역할·루트 버킷·네트워크·워크스페이스 + NAT |
+| `enable_cost_guard` / `enable_promotion_hook` / `enable_claims_ingest` | true | Lambda 3종 (무료 한도) |
+| (workspace) `enable_serving` | false | 모델 v1 등록 후 엔드포인트 생성 |
 
+## 5. 비용 (서울, 대략)
+| 상태 | 비용 |
+|---|---|
+| 평소 (VPC·S3·ECR·SSM·Lambda·예산) | 월 1달러 미만 |
+| 12시간 시연 (EKS 2노드 스팟 + NAT + Databricks 클러스터 자동 종료 + 서빙) | 약 7~10달러 |
+| 잊고 켜 둔 경우 | cost-guard 가 매일 밤 노드 0대·클러스터 종료 (컨트롤 플레인·NAT 는 남음 → `enable_*=false` apply) |
+
+## 6. 진행 순서
 | 단계 | 누가 | 내용 |
 |---|---|---|
-| 0 | **사용자** | AWS 계정 생성(무료 플랜 선택, 루트 MFA), IAM Identity Center 사용자 1명(관리자). Databricks Free Edition 가입 → 개인 토큰 발급. 결제 수단 입력·비밀번호·MFA는 직접 |
-| 1 | Claude | `bootstrap` apply → 상태 버킷. `main` apply (예산·S3·ECR·SQS·IAM·SSM·OIDC, Databricks 스키마) |
-| 2 | Claude | 학습 코드를 Databricks Job으로 이식 (`ml/claim_anomaly`는 MLflow·sklearn만 써서 거의 그대로; 레지스트리를 `databricks-uc`로) |
-| 3 | Claude | 서빙: Free Edition 서빙 가능 여부 확인 → 1안 또는 2안 |
-| 4 | Claude | 백엔드를 Lambda 이미지로(Mangum 등 어댑터는 새 라이브러리라 사용자 확인 후), Kafka 생산·소비를 SQS로 바꾸는 어댑터 |
-| 5 | Claude | GHA: OIDC로 plan(PR)·apply(main), ECR 푸시, Databricks 배포 |
-| 6 | 함께 | 시연 후 `terraform destroy` 또는 `enable_*` 끄기로 비용 0 유지 |
+| 0 | 사용자 | AWS 계정(루트 MFA, Identity Center 관리자), Databricks 계정(AWS Marketplace 또는 직접 가입), 계정 서비스 주체 OAuth 비밀 |
+| 1 | Claude | `bootstrap` apply → `main` plan 검토 → apply (Lambda·VPC·S3·ECR·SSM·예산) |
+| 2 | Claude | `enable_databricks_workspace=true` → 워크스페이스. `workspace` 스택 apply |
+| 3 | Claude | 학습 코드를 `ml/databricks/` 노트북 3개로 이식(시그니처 포함), Job 실행 → v1 등록 → `enable_serving=true` |
+| 4 | Claude | `enable_eks=true` → 기존 Helm 으로 백엔드·프런트·Kafka·모니터링 배포, 서빙 호출 연결 |
+| 5 | Claude | GHA: PR plan, main 이미지 푸시·배포 |
+| 6 | 함께 | 시연 후 `enable_eks=false`, `enable_databricks_workspace=false` |
 
-## 4. 확인이 필요한 것 (추측으로 정하지 않음)
-- Databricks Free Edition에서 Model Serving 엔드포인트·Terraform 프로바이더(PAT 인증)를 어디까지 쓸 수 있는지 — 가입 후 실제로 확인.
-- AWS 무료 플랜(2025-07 이후 가입 계정)의 크레딧 액수·기간과 RDS 허용 범위 — 가입 화면 기준으로 확인.
-- 백엔드 Lambda 어댑터·SQS 클라이언트(boto3) 추가는 새 라이브러리라 추가 전에 사용자 확인.
+## 7. 확인이 필요한 것
+- Databricks 계정 플랜(체험판 → Premium)과 고객 관리형 VPC 허용 여부, 체험 크레딧 범위.
+- 교차 계정 역할 전파 지연으로 워크스페이스 생성이 처음 실패할 수 있음 → apply 재실행.
+- `hashicorp/archive` 프로바이더(Lambda zip)를 새로 추가함.
