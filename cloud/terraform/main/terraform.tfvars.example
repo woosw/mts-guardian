@@ -1,0 +1,8 @@
+# terraform.tfvars 로 복사해서 쓴다 (terraform.tfvars 는 커밋하지 않음)
+alert_email = "you@example.com"
+github_repo = ""            # 예: "owner/mts-guardian"
+enable_lambda        = false
+enable_rds           = false
+enable_databricks    = false
+enable_model_serving = false
+training_repo_path   = ""
