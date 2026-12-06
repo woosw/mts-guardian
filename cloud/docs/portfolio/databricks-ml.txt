@@ -1,0 +1,35 @@
+# Databricks ML 실험 — 청구 이상 탐지 (2026-12-06)
+워크스페이스: Databricks on AWS (서버리스 워크스페이스, ap-southeast-2, Unity Catalog), 14일 체험
+노트북: ml/claim_anomaly/databricks/train_uc.py  →  Job "mts-guardian-claim-anomaly-train" (서버리스), 결과 TERMINATED SUCCESS
+
+## Unity Catalog 구성
+workspace.mts_guardian                       스키마
+workspace.mts_guardian.raw                   관리형 볼륨
+  claim_anomaly/{train,val,test}.parquet     합성 학습 데이터 (ml/claim_anomaly/dataset.py 생성기, 날짜 단위 분할)
+  s3_validated/validated-claims-test.jsonl   AWS 파이프라인(S3 → SQS → Lambda) 이 검증한 실제 파일
+workspace.mts_guardian.claim_features_{train,val,test}   Delta 테이블
+workspace.mts_guardian.claim_anomaly         등록 모델 v1, 별칭 champion
+
+## 데이터
+train 3128건 (의심 603) / val 1536건 (의심 295) / test 1399건 (의심 270), 입력값 21개
+
+## MLflow 실험 /Users/<사용자>/mts-guardian-claim-anomaly
+부모 실행 select-and-register + 후보 6개 (중첩 실행)
+  logreg_C1        val PR-AUC 0.999
+  logreg_C0.1      val PR-AUC 0.998
+  hgb_d3_lr0.05    val PR-AUC 1.000   ← 선택
+  hgb_d3_lr0.1     val PR-AUC 0.996
+  hgb_d6_lr0.05    val PR-AUC 0.999
+  hgb_d6_lr0.1     val PR-AUC 0.998
+
+## 시험 세트: 모델 vs 규칙 기준선(rule_score)
+               모델    기준선
+PR-AUC         1.000   0.902
+Precision@50   1.000   0.900
+Precision@10%  1.000   0.928
+→ 기준선보다 좋아서 champion 별칭 부여 (태그 beats_baseline=true)
+
+## 해석 (주의)
+점수가 거의 1.0 인 것은 합성 데이터의 거짓 청구(중복·20~50배 부풀림)가 입력값으로 잘 갈리기 때문이다.
+실제 운영 데이터에서는 착오(2~10배)와 부풀림이 겹쳐 더 어렵다. 다음 단계: 실제 분포에 가까운 난이도 조정,
+시간 기준 분할 재검증, 서빙 엔드포인트 + 카나리(40-ops promotion-hook) 연결.

@@ -13,12 +13,14 @@ enable_access_analyzer = false
 enable_guardduty       = false
 
 # 20-network: EKS·Databricks 켜기 전에 출구를 연다
-enable_nat = true # Databricks 클러스터 출구 (시간당 약 0.06달러, 실험 끝나면 false)
+enable_nat = false # 시간당 약 0.06달러. EKS·고객 관리형 VPC Databricks 켤 때만 true
 enable_hub = false
 
 # 30-platform
+# Databricks 고객 관리형 VPC 워크스페이스: 조직 정책이 외부 계정의 교차 계정 역할 사용을 막아
+# 자격 증명 검증 실패 → 보류. ML 실험은 같은 계정의 서버리스 워크스페이스에서 (ml/claim_anomaly/databricks/)
 enable_eks        = false
-enable_databricks = true # Databricks on AWS 14일 체험 (고객 관리형 VPC)
+enable_databricks = false
 
 # 40-ops
 canary_percent = 0
