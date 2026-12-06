@@ -1,0 +1,26 @@
+# claims-ingest 종단 시험 (2026-12-06, ap-southeast-2)
+# 흐름: S3 inbox/ → S3 이벤트 → SQS → Lambda(claims-ingest) → validated/ · quarantine/
+# 입력: 2행 (C-1 정상, C-2 qty=0 오류)
+
+== 1. inbox 업로드
+upload: claims-test.jsonl to s3://mts-guardian-dev-data-<account>/inbox/claims-test-20261206-211107.jsonl
+
+== 3. 결과 (업로드 후 약 4초)
+-- validated/
+2026-12-06 21:11:11        161 validated/claims-test-20261206-211107.jsonl
+-- quarantine/
+2026-12-06 21:11:11        222 quarantine/claims-test-20261206-211107.jsonl.errors.jsonl
+
+-- validated 내용
+{"claim_id": "C-1", "customer_id": "U-1", "submitted_at": "2026-12-06T10:00:00+09:00", "claimed": {"symbol": "005930", "side": "BUY", "qty": 10, "price": 71000}}
+-- quarantine 내용
+{"line": 2, "errors": ["claimed.qty: 양수 아님"], "row": {"claim_id": "C-2", "customer_id": "U-2", "submitted_at": "2026-12-06T10:01:00+09:00", "claimed": {"symbol": "005930", "side": "SELL", "qty": 0, "price": null}}}
+
+== 4. Lambda 로그 (CloudWatch)
+INIT_START Runtime Version: python:3.12
+START RequestId: 95aa870a-...
+{"key": "inbox/claims-test-20261206-211107.jsonl", "valid": 1, "invalid": 1}
+REPORT Duration: 252.79 ms  Billed Duration: 776 ms  Memory Size: 256 MB  Max Memory Used: 94 MB  Init Duration: 522.24 ms
+
+== 5. DLQ 메시지 수
+0

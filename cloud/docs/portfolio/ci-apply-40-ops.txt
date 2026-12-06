@@ -1,0 +1,12 @@
+^[[36;1m    echo "- $c: 변경 없음, 건너뜀" >> "$GITHUB_STEP_SUMMARY"^[[0m
+^[[36;1m  echo "- $c: 적용 완료" >> "$GITHUB_STEP_SUMMARY"^[[0m
+module.cost_guard[0].aws_lambda_function.this: Creation complete after 8s [id=mts-guardian-dev-cost-guard]
+aws_lambda_permission.cost_guard_sns[0]: Creation complete after 0s [id=sns]
+aws_lambda_permission.cost_guard_events[0]: Creation complete after 0s [id=events]
+aws_cloudwatch_event_target.cost_guard[0]: Creation complete after 1s [id=mts-guardian-dev-cost-guard-terraform-tOuVx7khTZdbfboGGIHQrnWsPW]
+aws_sns_topic_subscription.cost_guard[0]: Creation complete after 1s [id=arn:aws:sns:ap-southeast-2:<계정ID>:mts-guardian-dev-budget:7423abcd-d640-45dc-a4e7-947151af6a04]
+module.claims_ingest[0].aws_lambda_function.this: Creation complete after 14s [id=mts-guardian-dev-claims-ingest]
+module.promotion_hook[0].aws_lambda_function.this: Creation complete after 21s [id=mts-guardian-dev-promotion-hook]
+module.promotion_hook[0].aws_lambda_function_url.this[0]: Creation complete after 1s [id=mts-guardian-dev-promotion-hook]
+aws_lambda_event_source_mapping.ingest[0]: Creation complete after 9s [id=fb25e131-7919-4d11-a877-3a5281845e67]
+Apply complete! Resources: 9 added, 0 changed, 0 destroyed.
