@@ -41,6 +41,12 @@ variable "policy_json" {
   default = null
 }
 
+variable "deny_insecure_transport" {
+  description = "HTTPS 가 아닌 요청을 버킷 정책으로 거부"
+  type        = bool
+  default     = true
+}
+
 variable "tags" {
   type    = map(string)
   default = {}
@@ -98,10 +104,34 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
   }
 }
 
+# 기본 정책: HTTPS 가 아닌 요청 거부. 호출자 정책(policy_json)이 있으면 합친다.
+data "aws_iam_policy_document" "this" {
+  source_policy_documents = var.policy_json == null ? [] : [var.policy_json]
+
+  dynamic "statement" {
+    for_each = var.deny_insecure_transport ? [1] : []
+    content {
+      sid       = "DenyInsecureTransport"
+      effect    = "Deny"
+      actions   = ["s3:*"]
+      resources = [aws_s3_bucket.this.arn, "${aws_s3_bucket.this.arn}/*"]
+      principals {
+        type        = "*"
+        identifiers = ["*"]
+      }
+      condition {
+        test     = "Bool"
+        variable = "aws:SecureTransport"
+        values   = ["false"]
+      }
+    }
+  }
+}
+
 resource "aws_s3_bucket_policy" "this" {
-  count      = var.policy_json == null ? 0 : 1
+  count      = var.policy_json == null && !var.deny_insecure_transport ? 0 : 1
   bucket     = aws_s3_bucket.this.id
-  policy     = var.policy_json
+  policy     = data.aws_iam_policy_document.this.json
   depends_on = [aws_s3_bucket_public_access_block.this]
 }
 

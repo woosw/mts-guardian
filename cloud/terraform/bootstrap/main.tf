@@ -1,5 +1,5 @@
 # Terraform 상태 저장 버킷. 처음 한 번만 로컬 상태로 apply 한다.
-#   terraform init && terraform apply -var region=ap-northeast-2
+#   terraform init && terraform apply -var region=ap-southeast-2
 terraform {
   required_version = ">= 1.10"
   required_providers {
@@ -9,7 +9,7 @@ terraform {
 
 variable "region" {
   type    = string
-  default = "ap-northeast-2"
+  default = "ap-southeast-2"
 }
 
 provider "aws" {

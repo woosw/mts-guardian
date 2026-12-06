@@ -1,0 +1,25 @@
+# dev 환경 공용 값 (커밋함). 모든 컴포넌트가 같은 파일을 쓴다:
+#   terraform plan -var-file=../dev.tfvars -var-file=../secret.tfvars
+# 개인정보·비밀은 secret.tfvars(커밋 안 함) 또는 CI 시크릿 TF_VAR_* 로만.
+# 상태 버킷은 init 때 -backend-config 로 (계정 ID 를 코드에 두지 않음).
+
+region      = "ap-southeast-2" # 샌드박스 프로젝트가 시드니만 허용
+github_repo = "woosw/mts-guardian"
+
+# 10-foundation: 샌드박스 조직 SCP 가 access-analyzer·guardduty 의 TagResource 를 막음 (조직이 중앙 관리)
+enable_access_analyzer = false
+enable_guardduty       = false
+
+# 20-network: EKS·Databricks 켜기 전에 출구를 연다
+enable_nat = false
+enable_hub = false
+
+# 30-platform
+enable_eks        = false
+enable_databricks = false
+
+# 40-ops
+canary_percent = 0
+
+# 50-databricks
+enable_serving = false

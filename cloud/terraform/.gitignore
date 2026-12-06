@@ -1,9 +1,14 @@
 .terraform/
+.terraform-validate/
 .build/
+tfplan
 *.tfstate
 *.tfstate.*
+# 환경 공용 값(envs/<env>/<env>.tfvars)은 커밋, 개인정보·계정 값은 secret.tfvars 로 분리
 *.tfvars
 !*.tfvars.example
+!envs/*/*.tfvars
+envs/*/secret.tfvars
 crash.log
 .terraform.lock.hcl.bak
 # 모듈은 호출하는 쪽이 프로바이더 버전을 고정한다

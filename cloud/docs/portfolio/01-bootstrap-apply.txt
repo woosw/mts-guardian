@@ -1,0 +1,18 @@
+$ terraform -chdir=bootstrap apply tfplan    # ap-southeast-2 (시드니)
+aws_s3_bucket.state: Creating...
+aws_s3_bucket.state: Creation complete after 4s [id=mts-guardian-tfstate-<계정ID>]
+aws_s3_bucket_versioning.state: Creating...
+aws_s3_bucket_public_access_block.state: Creating...
+aws_s3_bucket_server_side_encryption_configuration.state: Creating...
+aws_s3_bucket_lifecycle_configuration.state: Creating...
+aws_s3_bucket_public_access_block.state: Creation complete after 0s [id=mts-guardian-tfstate-<계정ID>]
+aws_s3_bucket_server_side_encryption_configuration.state: Creation complete after 1s [id=mts-guardian-tfstate-<계정ID>]
+aws_s3_bucket_versioning.state: Creation complete after 2s [id=mts-guardian-tfstate-<계정ID>]
+aws_s3_bucket_lifecycle_configuration.state: Still creating... [50s elapsed]
+aws_s3_bucket_lifecycle_configuration.state: Creation complete after 58s [id=mts-guardian-tfstate-<계정ID>]
+
+Apply complete! Resources: 5 added, 0 changed, 0 destroyed.
+
+Outputs:
+
+state_bucket = "mts-guardian-tfstate-<계정ID>"

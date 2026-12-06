@@ -74,3 +74,20 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "cluster_log_types" {
+  description = "컨트롤 플레인 로그 종류 (api, audit, authenticator, controllerManager, scheduler)"
+  type        = list(string)
+  default     = ["audit", "authenticator"]
+}
+
+variable "log_retention_days" {
+  type    = number
+  default = 14
+}
+
+variable "secrets_kms" {
+  description = "Kubernetes Secret 을 KMS 키로 암호화 (키당 월 1달러)"
+  type        = bool
+  default     = true
+}

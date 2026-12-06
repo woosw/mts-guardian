@@ -72,6 +72,21 @@ variable "s3_gateway_endpoint" {
   default = true
 }
 
+variable "flow_log_bucket_arn" {
+  description = "VPC Flow Logs 를 보낼 S3 버킷 ARN. null 이면 끔"
+  type        = string
+  default     = null
+}
+
+variable "flow_log_traffic_type" {
+  type    = string
+  default = "REJECT" # 거부된 트래픽만: 보안 점검에 충분하고 저장량이 적다
+  validation {
+    condition     = contains(["ACCEPT", "REJECT", "ALL"], var.flow_log_traffic_type)
+    error_message = "ACCEPT | REJECT | ALL"
+  }
+}
+
 variable "tags" {
   type    = map(string)
   default = {}

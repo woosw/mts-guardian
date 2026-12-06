@@ -1,0 +1,169 @@
+# Terraform CI/CD (cloud/terraform) — AWS 접속은 OIDC 임시 자격 증명만 (저장된 키 없음)
+#   PR        → check(fmt·validate·test·checkov·Lambda 문법) → plan(컴포넌트별, 읽기 전용 역할) → PR 댓글
+#   main push → check → plan → apply: Environment "dev" 승인 뒤 같은 plan 파일로 적용 (관리자 역할)
+#
+# 저장소 설정 (Settings):
+#   Variables   AWS_PLAN_ROLE_ARN, AWS_APPLY_ROLE_ARN, TF_STATE_BUCKET   (10-foundation 출력)
+#   Secrets     TF_ALERT_EMAIL
+#   Environment dev  → Required reviewers: 본인
+name: terraform
+on:
+  pull_request:
+    paths: ["cloud/terraform/**", "cloud/lambda/**", ".github/workflows/terraform.yml"]
+  push:
+    branches: [main]
+    paths: ["cloud/terraform/**", "cloud/lambda/**", ".github/workflows/terraform.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: terraform-${{ github.ref }}
+  cancel-in-progress: false # apply 도중 끊기지 않게
+
+permissions:
+  contents: read
+
+env:
+  TF_VERSION: 1.10.5
+  AWS_REGION: ap-southeast-2
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: cloud/terraform } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: "${{ env.TF_VERSION }}" }
+
+      - name: fmt
+        run: terraform fmt -check -recursive -diff
+
+      - name: validate (모듈·컴포넌트 전부, 백엔드 없이)
+        run: |
+          for d in $(find bootstrap modules envs -name '*.tf' -not -path '*/.terraform*/*' -not -path '*/tests/*' -printf '%h\n' | sort -u); do
+            echo "::group::$d"
+            terraform -chdir=$d init -backend=false >/dev/null
+            terraform -chdir=$d validate -no-color
+            echo "::endgroup::"
+          done
+
+      - name: terraform test (모듈, mock provider)
+        run: |
+          for d in $(find modules -name '*.tftest.hcl' -printf '%h\n' | xargs -n1 dirname | sort -u); do
+            terraform -chdir=$d test -no-color
+          done
+
+      - name: checkov (정적 보안 검사, 결과는 요약에 표시)
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: cloud/terraform
+          framework: terraform
+          quiet: true
+          soft_fail: true # 처음에는 보고만. 기준이 잡히면 false 로
+          output_format: cli
+
+      - name: Lambda 문법
+        working-directory: cloud/lambda
+        run: python3 -m py_compile cost_guard/handler.py promotion_hook/handler.py claims_ingest/handler.py
+
+  plan:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC 토큰
+      pull-requests: write # plan 요약 댓글
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [10-foundation, 20-network, 30-platform, 40-ops]
+    defaults: { run: { working-directory: "cloud/terraform/envs/dev/${{ matrix.component }}" } }
+    env:
+      TF_VAR_alert_email: ${{ secrets.TF_ALERT_EMAIL }}
+      TF_VAR_state_bucket: ${{ vars.TF_STATE_BUCKET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: "${{ env.TF_VERSION }}", terraform_wrapper: false }
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          role-session-name: gha-plan-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - run: terraform init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+      - id: plan
+        run: |
+          set +e
+          terraform plan -var-file=../dev.tfvars -compact-warnings -no-color -detailed-exitcode -out=tfplan > plan.txt 2>&1
+          code=$?
+          set -e
+          cat plan.txt
+          [ $code -eq 1 ] && exit 1
+          echo "changed=$([ $code -eq 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          {
+            echo "### ${{ matrix.component }}"
+            echo '```'
+            grep -E '^\s+# .* (will be|must be)|^Plan:|^No changes' plan.txt | sed "s/${{ vars.TF_STATE_BUCKET }}/<state-bucket>/g" || true
+            echo '```'
+          } > summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: PR 댓글
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.readFileSync('cloud/terraform/envs/dev/${{ matrix.component }}/summary.md', 'utf8');
+            await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });
+
+      - name: plan 파일 보관 (apply 가 같은 파일을 쓴다)
+        if: github.ref == 'refs/heads/main' && steps.plan.outputs.changed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ matrix.component }}
+          path: cloud/terraform/envs/dev/${{ matrix.component }}/tfplan
+          retention-days: 3
+
+  apply:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: dev # 승인자가 Approve 해야 시작 (OIDC sub = environment:dev → apply 역할만 맡을 수 있음)
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      max-parallel: 1 # 번호 순서대로 (뒤 컴포넌트가 앞 컴포넌트 출력을 읽음)
+      matrix:
+        component: [10-foundation, 20-network, 30-platform, 40-ops]
+    defaults: { run: { working-directory: "cloud/terraform/envs/dev/${{ matrix.component }}" } }
+    env:
+      TF_VAR_alert_email: ${{ secrets.TF_ALERT_EMAIL }}
+      TF_VAR_state_bucket: ${{ vars.TF_STATE_BUCKET }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: dl
+        continue-on-error: true # 변경 없는 컴포넌트는 plan 파일이 없다
+        uses: actions/download-artifact@v4
+        with:
+          name: tfplan-${{ matrix.component }}
+          path: cloud/terraform/envs/dev/${{ matrix.component }}
+      - if: steps.dl.outcome == 'success'
+        uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: "${{ env.TF_VERSION }}", terraform_wrapper: false }
+      - if: steps.dl.outcome == 'success'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          role-session-name: gha-apply-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+      - if: steps.dl.outcome == 'success'
+        run: |
+          terraform init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          terraform apply -no-color tfplan
+      - if: steps.dl.outcome != 'success'
+        run: echo "${{ matrix.component }}: 변경 없음 — 건너뜀" >> "$GITHUB_STEP_SUMMARY"

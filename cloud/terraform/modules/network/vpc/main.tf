@@ -39,6 +39,20 @@ resource "aws_vpc" "this" {
   tags                 = merge(var.tags, { Name = "${var.name}-vpc" })
 }
 
+resource "aws_flow_log" "this" {
+  count                    = var.flow_log_bucket_arn == null ? 0 : 1
+  vpc_id                   = aws_vpc.this.id
+  log_destination_type     = "s3"
+  log_destination          = var.flow_log_bucket_arn
+  traffic_type             = var.flow_log_traffic_type
+  max_aggregation_interval = 600
+  destination_options {
+    file_format        = "parquet"
+    per_hour_partition = true
+  }
+  tags = merge(var.tags, { Name = "${var.name}-flow" })
+}
+
 resource "aws_subnet" "this" {
   for_each          = local.subnets
   vpc_id            = aws_vpc.this.id

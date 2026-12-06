@@ -65,8 +65,41 @@ resource "aws_eks_cluster" "this" {
     public_access_cidrs     = length(var.public_access_cidrs) > 0 ? var.public_access_cidrs : null
   }
 
+  # 컨트롤 플레인 감사 로그 → CloudWatch (log group 을 먼저 만들어 보존 기간을 정한다)
+  enabled_cluster_log_types = var.cluster_log_types
+
+  # Kubernetes Secret 을 고객 관리형 KMS 키로 봉투 암호화
+  dynamic "encryption_config" {
+    for_each = var.secrets_kms ? [1] : []
+    content {
+      resources = ["secrets"]
+      provider { key_arn = aws_kms_key.secrets[0].arn }
+    }
+  }
+
   tags       = var.tags
-  depends_on = [aws_iam_role_policy_attachment.cluster]
+  depends_on = [aws_iam_role_policy_attachment.cluster, aws_cloudwatch_log_group.cluster]
+}
+
+resource "aws_cloudwatch_log_group" "cluster" {
+  count             = length(var.cluster_log_types) > 0 ? 1 : 0
+  name              = "/aws/eks/${var.name}/cluster"
+  retention_in_days = var.log_retention_days
+  tags              = var.tags
+}
+
+resource "aws_kms_key" "secrets" {
+  count                   = var.secrets_kms ? 1 : 0
+  description             = "${var.name} EKS secrets"
+  enable_key_rotation     = true
+  deletion_window_in_days = 7
+  tags                    = var.tags
+}
+
+resource "aws_kms_alias" "secrets" {
+  count         = var.secrets_kms ? 1 : 0
+  name          = "alias/${var.name}-eks-secrets"
+  target_key_id = aws_kms_key.secrets[0].key_id
 }
 
 # ---- 노드 그룹 ----
@@ -94,8 +127,12 @@ resource "aws_eks_node_group" "this" {
   subnet_ids      = var.subnet_ids
   capacity_type   = each.value.capacity_type
   instance_types  = each.value.instance_types
-  disk_size       = each.value.disk_size
   labels          = each.value.labels
+
+  launch_template {
+    id      = aws_launch_template.node[each.key].id
+    version = aws_launch_template.node[each.key].latest_version
+  }
 
   scaling_config {
     desired_size = each.value.desired_size
@@ -108,6 +145,35 @@ resource "aws_eks_node_group" "this" {
 
   tags       = var.tags
   depends_on = [aws_iam_role_policy_attachment.node]
+}
+
+# 노드 하드닝: IMDSv2 강제 + 홉 1 (파드는 메타데이터 대신 Pod Identity 로 자격 증명), 디스크 암호화
+resource "aws_launch_template" "node" {
+  for_each               = var.node_groups
+  name_prefix            = "${var.name}-${each.key}-"
+  update_default_version = true
+
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
+  }
+
+  block_device_mappings {
+    device_name = "/dev/xvda"
+    ebs {
+      volume_size           = each.value.disk_size
+      volume_type           = "gp3"
+      encrypted             = true
+      delete_on_termination = true
+    }
+  }
+
+  tag_specifications {
+    resource_type = "instance"
+    tags          = merge(var.tags, { Name = "${var.name}-${each.key}" })
+  }
+  tags = var.tags
 }
 
 # ---- 애드온 ----

@@ -3,11 +3,11 @@
 # 사용: bash cloud/terraform/validate.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."   # cloud/ 를 마운트 (컴포넌트가 ../lambda 코드를 읽음)
-TF="docker run --rm -v $PWD:/c -v mts-tf-plugins:/root/.terraform.d/plugin-cache -e TF_PLUGIN_CACHE_DIR=/root/.terraform.d/plugin-cache hashicorp/terraform:1.10.5"
+TF="docker run --rm -v $PWD:/c -v mts-tf-plugins:/root/.terraform.d/plugin-cache -e TF_PLUGIN_CACHE_DIR=/root/.terraform.d/plugin-cache -e TF_DATA_DIR=.terraform-validate hashicorp/terraform:1.10.5"
 
 $TF -chdir=/c/terraform fmt -check -recursive -diff
 
-dirs=$(cd terraform && find bootstrap modules envs -name '*.tf' -not -path '*/.terraform/*' -not -path '*/tests/*' -printf '%h\n' | sort -u)
+dirs=$(cd terraform && find bootstrap modules envs -name '*.tf' -not -path '*/.terraform*/*'-not -path '*/tests/*' -printf '%h\n' | sort -u)
 for d in $dirs; do
   echo "== validate $d"
   $TF -chdir=/c/terraform/$d init -backend=false -input=false >/dev/null
@@ -16,6 +16,7 @@ done
 
 for d in $(cd terraform && find modules -name '*.tftest.hcl' -printf '%h\n' | xargs -n1 dirname | sort -u); do
   echo "== test $d"
+  $TF -chdir=/c/terraform/$d init -backend=false -input=false -upgrade >/dev/null
   $TF -chdir=/c/terraform/$d test -no-color
 done
 

@@ -8,7 +8,7 @@ terraform {
   }
   backend "s3" {
     key          = "dev/20-network.tfstate"
-    region       = "ap-northeast-2"
+    region       = "ap-southeast-2"
     encrypt      = true
     use_lockfile = true
   }
@@ -23,6 +23,11 @@ locals {
   prefix = "${var.project}-${var.env}"
   tags   = { Project = var.project, Env = var.env, ManagedBy = "terraform", Owner = var.owner, Component = "20-network" }
   azs    = [for s in var.az_suffixes : "${var.region}${s}"]
+}
+
+data "terraform_remote_state" "foundation" {
+  backend = "s3"
+  config  = { bucket = var.state_bucket, key = "${var.env}/10-foundation.tfstate", region = var.region }
 }
 
 module "hub" {
@@ -46,4 +51,5 @@ module "spoke" {
     subnet        = "tgw"
     default_route = true
   } : null
+  flow_log_bucket_arn = var.enable_flow_logs ? data.terraform_remote_state.foundation.outputs.audit_bucket.arn : null
 }

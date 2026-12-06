@@ -9,7 +9,7 @@ terraform {
   }
   backend "s3" {
     key          = "dev/50-databricks.tfstate"
-    region       = "ap-northeast-2"
+    region       = "ap-southeast-2"
     encrypt      = true
     use_lockfile = true
   }

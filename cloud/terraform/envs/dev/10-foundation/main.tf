@@ -7,7 +7,7 @@ terraform {
   }
   backend "s3" {
     key          = "dev/10-foundation.tfstate"
-    region       = "ap-northeast-2"
+    region       = "ap-southeast-2"
     encrypt      = true
     use_lockfile = true
   }
@@ -89,8 +89,16 @@ resource "aws_iam_openid_connect_provider" "github" {
   client_id_list = ["sts.amazonaws.com"]
 }
 
+# 역할 2개: plan(PR·main, 읽기 전용) / apply(GitHub Environment 승인 뒤에만, 관리자)
+locals {
+  gha_subjects = var.github_repo == "" ? {} : {
+    plan  = ["repo:${var.github_repo}:pull_request", "repo:${var.github_repo}:ref:refs/heads/main"]
+    apply = ["repo:${var.github_repo}:environment:${var.github_apply_environment}"]
+  }
+}
+
 data "aws_iam_policy_document" "gha_assume" {
-  count = var.github_repo == "" ? 0 : 1
+  for_each = local.gha_subjects
   statement {
     actions = ["sts:AssumeRoleWithWebIdentity"]
     principals {
@@ -103,45 +111,38 @@ data "aws_iam_policy_document" "gha_assume" {
       values   = ["sts.amazonaws.com"]
     }
     condition {
-      test     = "StringLike"
+      test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:ref:refs/heads/main", "repo:${var.github_repo}:pull_request"]
+      values   = each.value
     }
   }
 }
 
 resource "aws_iam_role" "gha" {
-  count              = var.github_repo == "" ? 0 : 1
-  name               = "${local.prefix}-github-actions"
-  assume_role_policy = data.aws_iam_policy_document.gha_assume[0].json
+  for_each             = local.gha_subjects
+  name                 = "${local.prefix}-github-${each.key}"
+  assume_role_policy   = data.aws_iam_policy_document.gha_assume[each.key].json
+  max_session_duration = 3600
 }
 
-data "aws_iam_policy_document" "gha" {
+resource "aws_iam_role_policy_attachment" "gha" {
+  for_each = local.gha_subjects
+  role     = aws_iam_role.gha[each.key].name
+  # plan: 읽기만. apply: IAM 역할까지 만들어야 해서 관리자 (승인된 Environment 에서만 맡을 수 있음)
+  policy_arn = each.key == "plan" ? "arn:aws:iam::aws:policy/ReadOnlyAccess" : "arn:aws:iam::aws:policy/AdministratorAccess"
+}
+
+# plan 도 상태 잠금 파일(.tflock)은 만들고 지운다
+resource "aws_iam_role_policy" "gha_plan_lock" {
   count = var.github_repo == "" ? 0 : 1
-  statement {
-    actions   = ["ecr:GetAuthorizationToken"]
-    resources = ["*"]
-  }
-  statement {
-    actions = ["ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart",
-    "ecr:CompleteLayerUpload", "ecr:PutImage", "ecr:BatchGetImage"]
-    resources = [for r in aws_ecr_repository.app : r.arn]
-  }
-  statement {
-    actions   = ["eks:DescribeCluster"]
-    resources = ["arn:aws:eks:${var.region}:${local.account_id}:cluster/${local.prefix}-*"]
-  }
-}
-
-resource "aws_iam_role_policy" "gha" {
-  count  = var.github_repo == "" ? 0 : 1
-  name   = "deploy"
-  role   = aws_iam_role.gha[0].id
-  policy = data.aws_iam_policy_document.gha[0].json
-}
-
-resource "aws_iam_role_policy_attachment" "gha_readonly" {
-  count      = var.github_repo == "" ? 0 : 1
-  role       = aws_iam_role.gha[0].name
-  policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess" # PR 의 terraform plan 용
+  name  = "tfstate-lock"
+  role  = aws_iam_role.gha["plan"].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["s3:PutObject", "s3:DeleteObject"]
+      Resource = "arn:aws:s3:::${var.project}-tfstate-${local.account_id}/*.tflock"
+    }]
+  })
 }

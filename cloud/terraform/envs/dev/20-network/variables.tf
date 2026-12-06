@@ -1,6 +1,6 @@
 variable "region" {
   type    = string
-  default = "ap-northeast-2"
+  default = "ap-southeast-2"
 }
 
 variable "project" {
@@ -59,4 +59,14 @@ variable "enable_hub" {
 variable "hub_cidr" {
   type    = string
   default = "10.0.0.0/16"
+}
+
+variable "state_bucket" {
+  type = string
+}
+
+variable "enable_flow_logs" {
+  description = "거부 트래픽 VPC Flow Logs → 10-foundation 감사 버킷"
+  type        = bool
+  default     = true
 }

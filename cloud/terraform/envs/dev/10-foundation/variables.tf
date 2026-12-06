@@ -1,6 +1,6 @@
 variable "region" {
   type    = string
-  default = "ap-northeast-2"
+  default = "ap-southeast-2"
 }
 
 variable "project" {
@@ -47,4 +47,32 @@ variable "github_repo" {
   description = "OIDC 배포 허용 저장소 owner/name. 비우면 만들지 않음"
   type        = string
   default     = ""
+}
+
+variable "github_apply_environment" {
+  description = "apply 역할을 맡을 수 있는 GitHub Environment (승인자 지정)"
+  type        = string
+  default     = "dev"
+}
+
+variable "enable_access_analyzer" {
+  type    = bool
+  default = true
+}
+
+variable "enable_cloudtrail" {
+  description = "관리 이벤트 추적 → S3 (저장 비용만)"
+  type        = bool
+  default     = true
+}
+
+variable "enable_guardduty" {
+  description = "첫 30일 무료, 이후 과금. 시연 뒤 false"
+  type        = bool
+  default     = true
+}
+
+variable "audit_log_retention_days" {
+  type    = number
+  default = 90
 }
