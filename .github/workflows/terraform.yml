@@ -135,6 +135,7 @@ jobs:
           path: cloud/terraform/envs/dev/${{ matrix.component }}/tfplan
           retention-days: 3
 
+  # 승인 한 번으로 번호 순서대로 적용 (Environment 승인은 job 마다 걸리므로 job 하나로)
   apply:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: plan
@@ -143,35 +144,37 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    strategy:
-      max-parallel: 1 # 번호 순서대로 (뒤 컴포넌트가 앞 컴포넌트 출력을 읽음)
-      matrix:
-        component: [10-foundation, 20-network, 30-platform, 40-ops]
-    defaults: { run: { working-directory: "cloud/terraform/envs/dev/${{ matrix.component }}" } }
+      actions: read # 아티팩트 내려받기
     env:
       TF_VAR_alert_email: ${{ secrets.TF_ALERT_EMAIL }}
       TF_VAR_state_bucket: ${{ vars.TF_STATE_BUCKET }}
     steps:
       - uses: actions/checkout@v4
-      - id: dl
-        continue-on-error: true # 변경 없는 컴포넌트는 plan 파일이 없다
+      - name: plan 파일 내려받기 (변경 있는 컴포넌트만 존재)
         uses: actions/download-artifact@v4
         with:
-          name: tfplan-${{ matrix.component }}
-          path: cloud/terraform/envs/dev/${{ matrix.component }}
-      - if: steps.dl.outcome == 'success'
-        uses: hashicorp/setup-terraform@v3
+          pattern: tfplan-*
+          path: plans
+      - uses: hashicorp/setup-terraform@v3
         with: { terraform_version: "${{ env.TF_VERSION }}", terraform_wrapper: false }
-      - if: steps.dl.outcome == 'success'
-        uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
           role-session-name: gha-apply-${{ github.run_id }}
           aws-region: ${{ env.AWS_REGION }}
-      - if: steps.dl.outcome == 'success'
+      - name: apply (10 → 20 → 30 → 40, 검토한 plan 파일 그대로)
         run: |
-          terraform init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
-          terraform apply -no-color tfplan
-      - if: steps.dl.outcome != 'success'
-        run: |
-          echo "${{ matrix.component }}: 변경 없음 — 건너뜀" >> "$GITHUB_STEP_SUMMARY"
+          for c in 10-foundation 20-network 30-platform 40-ops; do
+            p="plans/tfplan-$c/tfplan"
+            if [ ! -f "$p" ]; then
+              echo "- $c: 변경 없음, 건너뜀" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            echo "::group::apply $c"
+            d="cloud/terraform/envs/dev/$c"
+            cp "$p" "$d/tfplan"
+            terraform -chdir="$d" init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+            terraform -chdir="$d" apply -no-color tfplan
+            echo "::endgroup::"
+            echo "- $c: 적용 완료" >> "$GITHUB_STEP_SUMMARY"
+          done
