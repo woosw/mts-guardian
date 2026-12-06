@@ -138,7 +138,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tfplan-${{ matrix.component }}
-          path: cloud/terraform/envs/dev/${{ matrix.component }}/tfplan
+          # plan 이 만든 Lambda zip(.build/)도 함께. apply 는 다른 러너라 없으면 "no such file"
+          path: |
+            cloud/terraform/envs/dev/${{ matrix.component }}/tfplan
+            cloud/terraform/envs/dev/${{ matrix.component }}/.build/
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 3
 
   # 승인 한 번으로 번호 순서대로 적용 (Environment 승인은 job 마다 걸리므로 job 하나로)
@@ -178,7 +183,7 @@ jobs:
             fi
             echo "::group::apply $c"
             d="cloud/terraform/envs/dev/$c"
-            cp "$p" "$d/tfplan"
+            cp -r "plans/tfplan-$c/." "$d/" # tfplan + .build/ (plan 때 만든 zip 그대로)
             terraform -chdir="$d" init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
             terraform -chdir="$d" apply -no-color tfplan
             echo "::endgroup::"
