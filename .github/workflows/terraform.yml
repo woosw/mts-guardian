@@ -44,15 +44,15 @@ jobs:
         run: |
           for d in $(find bootstrap modules envs -name '*.tf' -not -path '*/.terraform*/*' -not -path '*/tests/*' -printf '%h\n' | sort -u); do
             echo "::group::$d"
-            terraform -chdir=$d init -backend=false >/dev/null
-            terraform -chdir=$d validate -no-color
+            terraform -chdir="$d" init -backend=false >/dev/null
+            terraform -chdir="$d" validate -no-color
             echo "::endgroup::"
           done
 
       - name: terraform test (모듈, mock provider)
         run: |
           for d in $(find modules -name '*.tftest.hcl' -printf '%h\n' | xargs -n1 dirname | sort -u); do
-            terraform -chdir=$d test -no-color
+            terraform -chdir="$d" test -no-color
           done
 
       - name: checkov (정적 보안 검사, 결과는 요약에 표시)
@@ -166,4 +166,5 @@ jobs:
           terraform init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
           terraform apply -no-color tfplan
       - if: steps.dl.outcome != 'success'
-        run: echo "${{ matrix.component }}: 변경 없음 — 건너뜀" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "${{ matrix.component }}: 변경 없음 — 건너뜀" >> "$GITHUB_STEP_SUMMARY"
