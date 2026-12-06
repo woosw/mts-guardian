@@ -11,7 +11,7 @@ module "vpc" {
   source = "../../modules/network/vpc"
   name   = "app-dev"
   cidr   = "10.20.0.0/16"
-  azs    = ["ap-northeast-2a", "ap-northeast-2c"]
+  azs    = ["ap-southeast-2a", "ap-southeast-2c"]
   subnets = {
     public = { newbits = 8, netnum = 200, public = true, tags = { "kubernetes.io/role/elb" = "1" } }
     app    = { newbits = 3, netnum = 2 }   # 10.20.64.0/19, 10.20.96.0/19
