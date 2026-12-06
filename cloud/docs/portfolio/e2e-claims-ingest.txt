@@ -1,0 +1,27 @@
+# E2E: S3 inbox -> SQS -> Lambda(claims-ingest) -> validated/quarantine  (2026-12-06, ap-southeast-2)
+## 입력 (4건: 정상 2, 오류 2)
+{"claim_id":"C-1001","customer_id":"U-1","submitted_at":"2026-12-06T10:00:00+09:00","claimed":{"symbol":"005930","side":"BUY","qty":10,"price":71000}}
+{"claim_id":"C-1002","customer_id":"U-2","submitted_at":"2026-12-06T10:01:00+09:00","claimed":{"symbol":"000660","side":"SELL","qty":5,"price":null}}
+{"claim_id":"C-1003","customer_id":"U-3","submitted_at":"2026-12-06T10:02:00+09:00","claimed":{"symbol":"005930","side":"SELL","qty":0,"price":70500}}
+{"claim_id":"C-1004","customer_id":"U-4","submitted_at":"어제","claimed":{"symbol":"035420","side":"BUY","qty":3,"price":-1}}
+## validated/claims-test.jsonl
+{"claim_id": "C-1001", "customer_id": "U-1", "submitted_at": "2026-12-06T10:00:00+09:00", "claimed": {"symbol": "005930", "side": "BUY", "qty": 10, "price": 71000}}
+{"claim_id": "C-1002", "customer_id": "U-2", "submitted_at": "2026-12-06T10:01:00+09:00", "claimed": {"symbol": "000660", "side": "SELL", "qty": 5, "price": null}}
+## quarantine/claims-test.jsonl.errors.jsonl
+{"line": 3, "errors": ["claimed.qty: 양수 아님"], "row": {"claim_id": "C-1003", "customer_id": "U-3", "submitted_at": "2026-12-06T10:02:00+09:00", "claimed": {"symbol": "005930", "side": "SELL", "qty": 0, "price": 70500}}}
+{"line": 4, "errors": ["submitted_at: ISO 시각 아님", "claimed.price: 양수 또는 null"], "row": {"claim_id": "C-1004", "customer_id": "U-4", "submitted_at": "어제", "claimed": {"symbol": "035420", "side": "BUY", "qty": 3, "price": -1}}}
+## Lambda 로그
+2026-12-06T12:03:45 START RequestId: de9f0953-c3e1-5f40-850e-6adc928113eb Version: $LATEST
+2026-12-06T12:03:45 END RequestId: de9f0953-c3e1-5f40-850e-6adc928113eb
+2026-12-06T12:03:45 REPORT RequestId: de9f0953-c3e1-5f40-850e-6adc928113eb	Duration: 2.13 ms	Billed Duration: 478 ms	Memory Size: 256 MB	Max Memory Used: 93 MB	Init Duration: 475.06 ms
+2026-12-06T12:11:09 INIT_START Runtime Version: python:3.12.mainlinev2.v86	Runtime Version ARN: arn:aws:lambda:ap-southeast-2::runtime:528a1f62ceab48183d548f944f99fe9d473db6131852b6f56d94482c6f07c61d
+2026-12-06T12:11:10 START RequestId: 95aa870a-9174-5c05-bf0d-e485c26cb80d Version: $LATEST
+2026-12-06T12:11:10 {"key": "inbox/claims-test-20261206-211107.jsonl", "valid": 1, "invalid": 1}
+2026-12-06T12:11:10 END RequestId: 95aa870a-9174-5c05-bf0d-e485c26cb80d
+2026-12-06T12:11:10 REPORT RequestId: 95aa870a-9174-5c05-bf0d-e485c26cb80d	Duration: 252.79 ms	Billed Duration: 776 ms	Memory Size: 256 MB	Max Memory Used: 94 MB	Init Duration: 522.24 ms
+2026-12-06T12:11:34 START RequestId: 700a6d8e-428a-54e4-ac4c-0e0111a6972c Version: $LATEST
+2026-12-06T12:11:34 {"key": "inbox/claims-test.jsonl", "valid": 2, "invalid": 2}
+2026-12-06T12:11:34 END RequestId: 700a6d8e-428a-54e4-ac4c-0e0111a6972c
+2026-12-06T12:11:34 REPORT RequestId: 700a6d8e-428a-54e4-ac4c-0e0111a6972c	Duration: 223.15 ms	Billed Duration: 224 ms	Memory Size: 256 MB	Max Memory Used: 94 MB
+## DLQ 메시지 수
+0

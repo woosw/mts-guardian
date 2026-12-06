@@ -1,0 +1,719 @@
+data.terraform_remote_state.foundation: Reading...
+data.terraform_remote_state.network: Reading...
+module.databricks_workspace[0].data.databricks_aws_crossaccount_policy.this: Reading...
+module.databricks_workspace[0].data.databricks_aws_assume_role_policy.this: Reading...
+module.databricks_workspace[0].data.databricks_aws_crossaccount_policy.this: Read complete after 0s [id=_]
+module.databricks_workspace[0].data.databricks_aws_assume_role_policy.this: Read complete after 0s [id=<DBX계정ID>]
+data.terraform_remote_state.network: Read complete after 2s
+data.terraform_remote_state.foundation: Read complete after 2s
+data.aws_iam_policy_document.backend: Reading...
+module.databricks_workspace[0].data.databricks_aws_bucket_policy.this: Reading...
+module.uc_storage[0].data.databricks_aws_unity_catalog_assume_role_policy.this: Reading...
+module.databricks_workspace[0].data.databricks_aws_bucket_policy.this: Read complete after 0s [id=mts-guardian-dev-dbx-root-<계정ID>]
+module.uc_storage[0].data.databricks_aws_unity_catalog_assume_role_policy.this: Read complete after 0s [id=<계정ID>-mts-guardian-dev-uc-access-<DBX계정ID>]
+data.aws_iam_policy_document.backend: Read complete after 0s [id=154695581]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+ <= read (data resources)
+
+Terraform will perform the following actions:
+
+  # module.databricks_workspace[0].aws_iam_role.cross will be created
+  + resource "aws_iam_role" "cross" {
+      + arn                   = (known after apply)
+      + assume_role_policy    = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action    = "sts:AssumeRole"
+                      + Condition = {
+                          + StringEquals = {
+                              + "sts:ExternalId" = "<DBX계정ID>"
+                            }
+                        }
+                      + Effect    = "Allow"
+                      + Principal = {
+                          + AWS = "arn:aws:iam::414351767826:root"
+                        }
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + create_date           = (known after apply)
+      + force_detach_policies = false
+      + id                    = (known after apply)
+      + managed_policy_arns   = (known after apply)
+      + max_session_duration  = 3600
+      + name                  = "mts-guardian-dev-dbx-crossaccount"
+      + name_prefix           = (known after apply)
+      + path                  = "/"
+      + tags_all              = {
+          + "Component" = "30-platform"
+          + "Env"       = "dev"
+          + "ManagedBy" = "terraform"
+          + "Owner"     = "mts-guardian"
+          + "Project"   = "mts-guardian"
+        }
+      + unique_id             = (known after apply)
+
+      + inline_policy (known after apply)
+    }
+
+  # module.databricks_workspace[0].aws_iam_role_policy.cross will be created
+  + resource "aws_iam_role_policy" "cross" {
+      + id          = (known after apply)
+      + name        = "databricks"
+      + name_prefix = (known after apply)
+      + policy      = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action   = [
+                          + "ec2:AssignPrivateIpAddresses",
+                          + "ec2:CancelSpotInstanceRequests",
+                          + "ec2:DescribeAvailabilityZones",
+                          + "ec2:DescribeIamInstanceProfileAssociations",
+                          + "ec2:DescribeInstanceStatus",
+                          + "ec2:DescribeInstances",
+                          + "ec2:DescribeInternetGateways",
+                          + "ec2:DescribeNatGateways",
+                          + "ec2:DescribeNetworkAcls",
+                          + "ec2:DescribePrefixLists",
+                          + "ec2:DescribeReservedInstancesOfferings",
+                          + "ec2:DescribeRouteTables",
+                          + "ec2:DescribeSecurityGroups",
+                          + "ec2:DescribeSpotInstanceRequests",
+                          + "ec2:DescribeSpotPriceHistory",
+                          + "ec2:DescribeSubnets",
+                          + "ec2:DescribeVolumes",
+                          + "ec2:DescribeVpcAttribute",
+                          + "ec2:DescribeVpcs",
+                          + "ec2:CreateTags",
+                          + "ec2:DeleteTags",
+                          + "ec2:GetSpotPlacementScores",
+                          + "ec2:RequestSpotInstances",
+                          + "ec2:DescribeFleetHistory",
+                          + "ec2:ModifyFleet",
+                          + "ec2:DeleteFleets",
+                          + "ec2:DescribeFleetInstances",
+                          + "ec2:DescribeFleets",
+                          + "ec2:CreateFleet",
+                          + "ec2:DeleteLaunchTemplate",
+                          + "ec2:GetLaunchTemplateData",
+                          + "ec2:CreateLaunchTemplate",
+                          + "ec2:DescribeLaunchTemplates",
+                          + "ec2:DescribeLaunchTemplateVersions",
+                          + "ec2:ModifyLaunchTemplate",
+                          + "ec2:DeleteLaunchTemplateVersions",
+                          + "ec2:CreateLaunchTemplateVersion",
+                          + "ec2:AssociateIamInstanceProfile",
+                          + "ec2:AttachVolume",
+                          + "ec2:AuthorizeSecurityGroupEgress",
+                          + "ec2:AuthorizeSecurityGroupIngress",
+                          + "ec2:CreateVolume",
+                          + "ec2:DeleteVolume",
+                          + "ec2:DetachVolume",
+                          + "ec2:DisassociateIamInstanceProfile",
+                          + "ec2:ReplaceIamInstanceProfileAssociation",
+                          + "ec2:RevokeSecurityGroupEgress",
+                          + "ec2:RevokeSecurityGroupIngress",
+                          + "ec2:RunInstances",
+                          + "ec2:TerminateInstances",
+                        ]
+                      + Effect   = "Allow"
+                      + Resource = "*"
+                    },
+                  + {
+                      + Action    = [
+                          + "iam:CreateServiceLinkedRole",
+                          + "iam:PutRolePolicy",
+                        ]
+                      + Condition = {
+                          + StringLike = {
+                              + "iam:AWSServiceName" = "spot.amazonaws.com"
+                            }
+                        }
+                      + Effect    = "Allow"
+                      + Resource  = "arn:aws:iam::*:role/aws-service-role/spot.amazonaws.com/AWSServiceRoleForEC2Spot"
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + role        = (known after apply)
+    }
+
+  # module.databricks_workspace[0].aws_security_group.this will be created
+  + resource "aws_security_group" "this" {
+      + arn                    = (known after apply)
+      + description            = "Databricks classic compute"
+      + egress                 = [
+          + {
+              + cidr_blocks      = [
+                  + "0.0.0.0/0",
+                ]
+              + description      = "control plane, S3, package repos"
+              + from_port        = 0
+              + ipv6_cidr_blocks = []
+              + prefix_list_ids  = []
+              + protocol         = "-1"
+              + security_groups  = []
+              + self             = false
+              + to_port          = 0
+            },
+        ]
+      + id                     = (known after apply)
+      + ingress                = [
+          + {
+              + cidr_blocks      = []
+              + description      = "intra-cluster"
+              + from_port        = 0
+              + ipv6_cidr_blocks = []
+              + prefix_list_ids  = []
+              + protocol         = "-1"
+              + security_groups  = []
+              + self             = true
+              + to_port          = 0
+            },
+        ]
+      + name                   = "mts-guardian-dev-dbx"
+      + name_prefix            = (known after apply)
+      + owner_id               = (known after apply)
+      + region                 = "ap-southeast-2"
+      + revoke_rules_on_delete = false
+      + tags                   = {
+          + "Name" = "mts-guardian-dev-dbx"
+        }
+      + tags_all               = {
+          + "Component" = "30-platform"
+          + "Env"       = "dev"
+          + "ManagedBy" = "terraform"
+          + "Name"      = "mts-guardian-dev-dbx"
+          + "Owner"     = "mts-guardian"
+          + "Project"   = "mts-guardian"
+        }
+      + vpc_id                 = "vpc-0dcb0d5710fa03e7f"
+    }
+
+  # module.databricks_workspace[0].databricks_mws_credentials.this will be created
+  + resource "databricks_mws_credentials" "this" {
+      + creation_time    = (known after apply)
+      + credentials_id   = (known after apply)
+      + credentials_name = "mts-guardian-dev-creds"
+      + external_id      = (known after apply)
+      + id               = (known after apply)
+      + role_arn         = (known after apply)
+    }
+
+  # module.databricks_workspace[0].databricks_mws_networks.this will be created
+  + resource "databricks_mws_networks" "this" {
+      + account_id         = (sensitive value)
+      + creation_time      = (known after apply)
+      + id                 = (known after apply)
+      + network_id         = (known after apply)
+      + network_name       = "mts-guardian-dev-network"
+      + security_group_ids = (known after apply)
+      + subnet_ids         = [
+          + "subnet-059071ebe237a11a6",
+          + "subnet-097cd731bad255b71",
+        ]
+      + vpc_id             = "vpc-0dcb0d5710fa03e7f"
+      + vpc_status         = (known after apply)
+      + workspace_id       = (known after apply)
+
+      + error_messages (known after apply)
+
+      + vpc_endpoints (known after apply)
+    }
+
+  # module.databricks_workspace[0].databricks_mws_storage_configurations.this will be created
+  + resource "databricks_mws_storage_configurations" "this" {
+      + account_id                 = (sensitive value)
+      + bucket_name                = "mts-guardian-dev-dbx-root-<계정ID>"
+      + creation_time              = (known after apply)
+      + id                         = (known after apply)
+      + storage_configuration_id   = (known after apply)
+      + storage_configuration_name = "mts-guardian-dev-storage"
+    }
+
+  # module.databricks_workspace[0].databricks_mws_workspaces.this will be created
+  + resource "databricks_mws_workspaces" "this" {
+      + account_id                     = (sensitive value)
+      + aws_region                     = "ap-southeast-2"
+      + cloud                          = (known after apply)
+      + creation_time                  = (known after apply)
+      + credentials_id                 = (known after apply)
+      + effective_compute_mode         = (known after apply)
+      + gcp_workspace_sa               = (known after apply)
+      + id                             = (known after apply)
+      + is_no_public_ip_enabled        = true
+      + network_connectivity_config_id = (known after apply)
+      + network_id                     = (known after apply)
+      + pricing_tier                   = (known after apply)
+      + storage_configuration_id       = (known after apply)
+      + workspace_id                   = (known after apply)
+      + workspace_name                 = "mts-guardian-dev"
+      + workspace_status               = (known after apply)
+      + workspace_status_message       = (known after apply)
+      + workspace_url                  = (known after apply)
+    }
+
+  # module.uc_storage[0].data.aws_iam_policy_document.this will be read during apply
+  # (config refers to values not yet known)
+ <= data "aws_iam_policy_document" "this" {
+      + id            = (known after apply)
+      + json          = (known after apply)
+      + minified_json = (known after apply)
+
+      + statement {
+          + actions   = [
+              + "s3:DeleteObject",
+              + "s3:GetObject",
+              + "s3:PutObject",
+            ]
+          + resources = [
+              + (known after apply),
+            ]
+          + sid       = "BucketRW"
+        }
+      + statement {
+          + actions   = [
+              + "s3:GetBucketLocation",
+              + "s3:ListBucket",
+            ]
+          + resources = [
+              + (known after apply),
+            ]
+          + sid       = "BucketList"
+        }
+      + statement {
+          + actions   = [
+              + "s3:GetObject",
+            ]
+          + resources = [
+              + "arn:aws:s3:::mts-guardian-dev-data-<계정ID>/validated/*",
+            ]
+        }
+      + statement {
+          + actions   = [
+              + "s3:GetBucketLocation",
+              + "s3:ListBucket",
+            ]
+          + resources = [
+              + "arn:aws:s3:::mts-guardian-dev-data-<계정ID>",
+            ]
+
+          + condition {
+              + test     = "StringLike"
+              + values   = [
+                  + "validated/*",
+                  + null,
+                ]
+              + variable = "s3:prefix"
+            }
+        }
+      + statement {
+          + actions   = [
+              + "sts:AssumeRole",
+            ]
+          + resources = [
+              + "arn:aws:iam::<계정ID>:role/mts-guardian-dev-uc-access",
+            ]
+          + sid       = "SelfAssume"
+        }
+    }
+
+  # module.uc_storage[0].aws_iam_role.this will be created
+  + resource "aws_iam_role" "this" {
+      + arn                   = (known after apply)
+      + assume_role_policy    = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action    = "sts:AssumeRole"
+                      + Condition = {
+                          + StringEquals = {
+                              + "sts:ExternalId" = "<DBX계정ID>"
+                            }
+                        }
+                      + Effect    = "Allow"
+                      + Principal = {
+                          + AWS = "arn:aws:iam::414351767826:role/unity-catalog-prod-UCMasterRole-14S5ZJVKOTYTL"
+                        }
+                      + Sid       = "UnityCatalogAssumeRole"
+                    },
+                  + {
+                      + Action    = "sts:AssumeRole"
+                      + Condition = {
+                          + ArnLike      = {
+                              + "aws:PrincipalArn" = "arn:aws:iam::<계정ID>:role/mts-guardian-dev-uc-access"
+                            }
+                          + StringEquals = {
+                              + "sts:ExternalId" = "<DBX계정ID>"
+                            }
+                        }
+                      + Effect    = "Allow"
+                      + Principal = {
+                          + AWS = "arn:aws:iam::<계정ID>:root"
+                        }
+                      + Sid       = "ExplicitSelfRoleAssumption"
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + create_date           = (known after apply)
+      + force_detach_policies = false
+      + id                    = (known after apply)
+      + managed_policy_arns   = (known after apply)
+      + max_session_duration  = 3600
+      + name                  = "mts-guardian-dev-uc-access"
+      + name_prefix           = (known after apply)
+      + path                  = "/"
+      + tags_all              = {
+          + "Component" = "30-platform"
+          + "Env"       = "dev"
+          + "ManagedBy" = "terraform"
+          + "Owner"     = "mts-guardian"
+          + "Project"   = "mts-guardian"
+        }
+      + unique_id             = (known after apply)
+
+      + inline_policy (known after apply)
+    }
+
+  # module.uc_storage[0].aws_iam_role_policy.this will be created
+  + resource "aws_iam_role_policy" "this" {
+      + id          = (known after apply)
+      + name        = "uc-storage"
+      + name_prefix = (known after apply)
+      + policy      = (known after apply)
+      + role        = (known after apply)
+    }
+
+  # module.databricks_workspace[0].module.root_bucket.data.aws_iam_policy_document.this will be read during apply
+  # (config refers to values not yet known)
+ <= data "aws_iam_policy_document" "this" {
+      + id                      = (known after apply)
+      + json                    = (known after apply)
+      + minified_json           = (known after apply)
+      + source_policy_documents = [
+          + jsonencode(
+                {
+                  + Statement = [
+                      + {
+                          + Action    = [
+                              + "s3:GetObject",
+                              + "s3:GetObjectVersion",
+                              + "s3:PutObject",
+                              + "s3:DeleteObject",
+                              + "s3:ListBucket",
+                              + "s3:GetBucketLocation",
+                            ]
+                          + Effect    = "Allow"
+                          + Principal = {
+                              + AWS = "arn:aws:iam::414351767826:root"
+                            }
+                          + Resource  = [
+                              + "arn:aws:s3:::mts-guardian-dev-dbx-root-<계정ID>/*",
+                              + "arn:aws:s3:::mts-guardian-dev-dbx-root-<계정ID>",
+                            ]
+                        },
+                    ]
+                  + Version   = "2012-10-17"
+                }
+            ),
+        ]
+
+      + statement {
+          + actions   = [
+              + "s3:*",
+            ]
+          + effect    = "Deny"
+          + resources = [
+              + (known after apply),
+              + (known after apply),
+            ]
+          + sid       = "DenyInsecureTransport"
+
+          + condition {
+              + test     = "Bool"
+              + values   = [
+                  + "false",
+                ]
+              + variable = "aws:SecureTransport"
+            }
+
+          + principals {
+              + identifiers = [
+                  + "*",
+                ]
+              + type        = "*"
+            }
+        }
+    }
+
+  # module.databricks_workspace[0].module.root_bucket.aws_s3_bucket.this will be created
+  + resource "aws_s3_bucket" "this" {
+      + acceleration_status         = (known after apply)
+      + acl                         = (known after apply)
+      + arn                         = (known after apply)
+      + bucket                      = "mts-guardian-dev-dbx-root-<계정ID>"
+      + bucket_domain_name          = (known after apply)
+      + bucket_namespace            = (known after apply)
+      + bucket_prefix               = (known after apply)
+      + bucket_region               = (known after apply)
+      + bucket_regional_domain_name = (known after apply)
+      + force_destroy               = true
+      + hosted_zone_id              = (known after apply)
+      + id                          = (known after apply)
+      + object_lock_enabled         = (known after apply)
+      + policy                      = (known after apply)
+      + region                      = "ap-southeast-2"
+      + request_payer               = (known after apply)
+      + tags_all                    = {
+          + "Component" = "30-platform"
+          + "Env"       = "dev"
+          + "ManagedBy" = "terraform"
+          + "Owner"     = "mts-guardian"
+          + "Project"   = "mts-guardian"
+        }
+      + website_domain              = (known after apply)
+      + website_endpoint            = (known after apply)
+
+      + cors_rule (known after apply)
+
+      + grant (known after apply)
+
+      + lifecycle_rule (known after apply)
+
+      + logging (known after apply)
+
+      + object_lock_configuration (known after apply)
+
+      + replication_configuration (known after apply)
+
+      + server_side_encryption_configuration (known after apply)
+
+      + versioning (known after apply)
+
+      + website (known after apply)
+    }
+
+  # module.databricks_workspace[0].module.root_bucket.aws_s3_bucket_policy.this[0] will be created
+  + resource "aws_s3_bucket_policy" "this" {
+      + bucket = (known after apply)
+      + id     = (known after apply)
+      + policy = (known after apply)
+      + region = "ap-southeast-2"
+    }
+
+  # module.databricks_workspace[0].module.root_bucket.aws_s3_bucket_public_access_block.this will be created
+  + resource "aws_s3_bucket_public_access_block" "this" {
+      + block_public_acls       = true
+      + block_public_policy     = true
+      + bucket                  = (known after apply)
+      + id                      = (known after apply)
+      + ignore_public_acls      = true
+      + region                  = "ap-southeast-2"
+      + restrict_public_buckets = true
+    }
+
+  # module.databricks_workspace[0].module.root_bucket.aws_s3_bucket_server_side_encryption_configuration.this will be created
+  + resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
+      + bucket = (known after apply)
+      + id     = (known after apply)
+      + region = "ap-southeast-2"
+
+      + rule {
+          + blocked_encryption_types = (known after apply)
+          + bucket_key_enabled       = (known after apply)
+
+          + apply_server_side_encryption_by_default {
+              + kms_master_key_id = (known after apply)
+              + sse_algorithm     = "AES256"
+            }
+        }
+    }
+
+  # module.uc_storage[0].module.bucket.data.aws_iam_policy_document.this will be read during apply
+  # (config refers to values not yet known)
+ <= data "aws_iam_policy_document" "this" {
+      + id                      = (known after apply)
+      + json                    = (known after apply)
+      + minified_json           = (known after apply)
+      + source_policy_documents = []
+
+      + statement {
+          + actions   = [
+              + "s3:*",
+            ]
+          + effect    = "Deny"
+          + resources = [
+              + (known after apply),
+              + (known after apply),
+            ]
+          + sid       = "DenyInsecureTransport"
+
+          + condition {
+              + test     = "Bool"
+              + values   = [
+                  + "false",
+                ]
+              + variable = "aws:SecureTransport"
+            }
+
+          + principals {
+              + identifiers = [
+                  + "*",
+                ]
+              + type        = "*"
+            }
+        }
+    }
+
+  # module.uc_storage[0].module.bucket.aws_s3_bucket.this will be created
+  + resource "aws_s3_bucket" "this" {
+      + acceleration_status         = (known after apply)
+      + acl                         = (known after apply)
+      + arn                         = (known after apply)
+      + bucket                      = "mts-guardian-dev-uc-<계정ID>"
+      + bucket_domain_name          = (known after apply)
+      + bucket_namespace            = (known after apply)
+      + bucket_prefix               = (known after apply)
+      + bucket_region               = (known after apply)
+      + bucket_regional_domain_name = (known after apply)
+      + force_destroy               = true
+      + hosted_zone_id              = (known after apply)
+      + id                          = (known after apply)
+      + object_lock_enabled         = (known after apply)
+      + policy                      = (known after apply)
+      + region                      = "ap-southeast-2"
+      + request_payer               = (known after apply)
+      + tags_all                    = {
+          + "Component" = "30-platform"
+          + "Env"       = "dev"
+          + "ManagedBy" = "terraform"
+          + "Owner"     = "mts-guardian"
+          + "Project"   = "mts-guardian"
+        }
+      + website_domain              = (known after apply)
+      + website_endpoint            = (known after apply)
+
+      + cors_rule (known after apply)
+
+      + grant (known after apply)
+
+      + lifecycle_rule (known after apply)
+
+      + logging (known after apply)
+
+      + object_lock_configuration (known after apply)
+
+      + replication_configuration (known after apply)
+
+      + server_side_encryption_configuration (known after apply)
+
+      + versioning (known after apply)
+
+      + website (known after apply)
+    }
+
+  # module.uc_storage[0].module.bucket.aws_s3_bucket_policy.this[0] will be created
+  + resource "aws_s3_bucket_policy" "this" {
+      + bucket = (known after apply)
+      + id     = (known after apply)
+      + policy = (known after apply)
+      + region = "ap-southeast-2"
+    }
+
+  # module.uc_storage[0].module.bucket.aws_s3_bucket_public_access_block.this will be created
+  + resource "aws_s3_bucket_public_access_block" "this" {
+      + block_public_acls       = true
+      + block_public_policy     = true
+      + bucket                  = (known after apply)
+      + id                      = (known after apply)
+      + ignore_public_acls      = true
+      + region                  = "ap-southeast-2"
+      + restrict_public_buckets = true
+    }
+
+  # module.uc_storage[0].module.bucket.aws_s3_bucket_server_side_encryption_configuration.this will be created
+  + resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
+      + bucket = (known after apply)
+      + id     = (known after apply)
+      + region = "ap-southeast-2"
+
+      + rule {
+          + blocked_encryption_types = (known after apply)
+          + bucket_key_enabled       = (known after apply)
+
+          + apply_server_side_encryption_by_default {
+              + kms_master_key_id = (known after apply)
+              + sse_algorithm     = "AES256"
+            }
+        }
+    }
+
+Plan: 17 to add, 0 to change, 0 to destroy.
+
+Changes to Outputs:
+  + databricks_workspace_url = (known after apply)
+  + uc_storage               = {
+      + data_bucket = "mts-guardian-dev-data-<계정ID>"
+      + role_arn    = (known after apply)
+      + root_bucket = "mts-guardian-dev-dbx-root-<계정ID>"
+      + uc_bucket   = "mts-guardian-dev-uc-<계정ID>"
+    }
+╷
+│ Warning: Value for undeclared variable
+│ 
+│ The root module does not declare a variable named "enable_hub" but a value
+│ was found in file "../dev.tfvars". If you meant to use this value, add a
+│ "variable" block to the configuration.
+│ 
+│ To silence these warnings, use TF_VAR_... environment variables to provide
+│ certain "global" settings to all configurations in your organization. To
+│ reduce the verbosity of these warnings, use the -compact-warnings option.
+╵
+╷
+│ Warning: Value for undeclared variable
+│ 
+│ The root module does not declare a variable named "enable_nat" but a value
+│ was found in file "../dev.tfvars". If you meant to use this value, add a
+│ "variable" block to the configuration.
+│ 
+│ To silence these warnings, use TF_VAR_... environment variables to provide
+│ certain "global" settings to all configurations in your organization. To
+│ reduce the verbosity of these warnings, use the -compact-warnings option.
+╵
+╷
+│ Warning: Values for undeclared variables
+│ 
+│ In addition to the other similar warnings shown, 7 other variable(s)
+│ defined without being declared.
+╵
+╷
+│ Warning: Check block assertion failed
+│ 
+│   on main.tf line 48, in check "egress_ready":
+│   48:     condition     = !(var.enable_eks || var.enable_databricks) || local.network.egress != "none"
+│     ├────────────────
+│     │ local.network.egress is "none"
+│     │ var.enable_databricks is true
+│     │ var.enable_eks is false
+│ 
+│ EKS·Databricks 는 출구가 필요합니다. 20-network 에서 enable_nat 또는 enable_hub 를 켜고
+│ apply 하세요.
+╵
+
+─────────────────────────────────────────────────────────────────────────────
+
+Saved the plan to: tfplan
+
+To perform exactly these actions, run the following command to apply:
+    terraform apply "tfplan"
+Releasing state lock. This may take a few moments...

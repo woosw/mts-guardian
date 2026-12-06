@@ -83,6 +83,10 @@ jobs:
     env:
       TF_VAR_alert_email: ${{ secrets.TF_ALERT_EMAIL }}
       TF_VAR_state_bucket: ${{ vars.TF_STATE_BUCKET }}
+      # Databricks 계정 API (서비스 주체 OAuth M2M). 30-platform 에서만 쓰임
+      TF_VAR_databricks_account_id: ${{ secrets.TF_VAR_DATABRICKS_ACCOUNT_ID }}
+      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
@@ -159,6 +163,10 @@ jobs:
     env:
       TF_VAR_alert_email: ${{ secrets.TF_ALERT_EMAIL }}
       TF_VAR_state_bucket: ${{ vars.TF_STATE_BUCKET }}
+      # Databricks 계정 API (서비스 주체 OAuth M2M). 30-platform 에서만 쓰임
+      TF_VAR_databricks_account_id: ${{ secrets.TF_VAR_DATABRICKS_ACCOUNT_ID }}
+      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@v4
       - name: plan 파일 내려받기 (변경 있는 컴포넌트만 존재)

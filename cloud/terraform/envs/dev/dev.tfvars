@@ -13,12 +13,12 @@ enable_access_analyzer = false
 enable_guardduty       = false
 
 # 20-network: EKS·Databricks 켜기 전에 출구를 연다
-enable_nat = false
+enable_nat = true # Databricks 클러스터 출구 (시간당 약 0.06달러, 실험 끝나면 false)
 enable_hub = false
 
 # 30-platform
 enable_eks        = false
-enable_databricks = false
+enable_databricks = true # Databricks on AWS 14일 체험 (고객 관리형 VPC)
 
 # 40-ops
 canary_percent = 0
