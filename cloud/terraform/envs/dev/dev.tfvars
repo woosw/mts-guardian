@@ -5,6 +5,8 @@
 
 region      = "ap-southeast-2" # 샌드박스 프로젝트가 시드니만 허용
 github_repo = "woosw/mts-guardian"
+# 이 저장소는 변경 불가 sub 형식 (owner·repo 숫자 ID 포함)
+github_oidc_sub_prefix = "repo:woosw@75053865/mts-guardian@1476228133"
 
 # 10-foundation: 샌드박스 조직 SCP 가 access-analyzer·guardduty 의 TagResource 를 막음 (조직이 중앙 관리)
 enable_access_analyzer = false

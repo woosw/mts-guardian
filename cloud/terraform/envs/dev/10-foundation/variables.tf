@@ -76,3 +76,8 @@ variable "audit_log_retention_days" {
   type    = number
   default = 90
 }
+variable "github_oidc_sub_prefix" {
+  description = "OIDC sub 접두사. 비우면 repo:<github_repo>. 확인: gh api repos/<owner>/<repo>/actions/oidc/customization/sub"
+  type        = string
+  default     = ""
+}

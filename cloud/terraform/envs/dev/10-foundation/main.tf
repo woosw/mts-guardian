@@ -91,9 +91,12 @@ resource "aws_iam_openid_connect_provider" "github" {
 
 # 역할 2개: plan(PR·main, 읽기 전용) / apply(GitHub Environment 승인 뒤에만, 관리자)
 locals {
+  # GitHub OIDC sub 는 저장소 설정에 따라 "repo:owner/name" 또는 변경 불가 형식 "repo:owner@<id>/name@<id>".
+  # 변경 불가 형식은 저장소 이름을 재사용한 탈취를 막는다 → github_oidc_sub_prefix 로 지정.
+  gha_prefix = var.github_oidc_sub_prefix != "" ? var.github_oidc_sub_prefix : "repo:${var.github_repo}"
   gha_subjects = var.github_repo == "" ? {} : {
-    plan  = ["repo:${var.github_repo}:pull_request", "repo:${var.github_repo}:ref:refs/heads/main"]
-    apply = ["repo:${var.github_repo}:environment:${var.github_apply_environment}"]
+    plan  = ["${local.gha_prefix}:pull_request", "${local.gha_prefix}:ref:refs/heads/main"]
+    apply = ["${local.gha_prefix}:environment:${var.github_apply_environment}"]
   }
 }
 
