@@ -109,6 +109,12 @@ jobs:
             exit 0
           fi
           [ $code -eq 1 ] && exit 1
+          # 자원·출력이 모두 비어 "변경 없음" 이어도 상태 파일이 아직 없으면 한 번은 apply
+          # (뒤 컴포넌트가 terraform_remote_state 로 읽을 수 있게)
+          if [ $code -eq 0 ] && ! aws s3api head-object --bucket "${{ vars.TF_STATE_BUCKET }}" --key "dev/${{ matrix.component }}.tfstate" >/dev/null 2>&1; then
+            echo "상태 파일 없음 → 빈 상태라도 apply 해서 만든다"
+            code=2
+          fi
           echo "changed=$([ $code -eq 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           {
             echo "### ${{ matrix.component }}"
