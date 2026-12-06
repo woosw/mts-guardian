@@ -53,9 +53,16 @@ variable "environment" {
 }
 
 variable "policy_json" {
-  description = "함수 권한 정책 (null 이면 로그 권한만)"
+  description = "함수 권한 정책 (attach_policy = true 일 때 필수)"
   type        = string
   default     = null
+}
+
+# count 는 plan 시점에 알아야 한다. 정책 JSON 에 아직 없는 자원 ARN 이 들어가면 null 비교가 불가능하므로 별도 bool.
+variable "attach_policy" {
+  description = "policy_json 을 실행 역할에 붙일지 (false 면 로그 권한만)"
+  type        = bool
+  default     = true
 }
 
 variable "log_retention_days" {
@@ -112,10 +119,17 @@ resource "aws_iam_role_policy_attachment" "logs" {
 }
 
 resource "aws_iam_role_policy" "this" {
-  count  = var.policy_json == null ? 0 : 1
+  count  = var.attach_policy ? 1 : 0
   name   = "app"
   role   = aws_iam_role.this.id
   policy = var.policy_json
+
+  lifecycle {
+    precondition {
+      condition     = var.policy_json != null
+      error_message = "attach_policy = true 이면 policy_json 이 필요합니다."
+    }
+  }
 }
 
 resource "aws_cloudwatch_log_group" "this" {
